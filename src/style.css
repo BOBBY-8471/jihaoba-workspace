@@ -1,0 +1,12 @@
+@layer theme,base,components,utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import './shell.css';
+@import './dashboard.css';
+@import './pages.css';
+@import './forms.css';
+@import './adapt.css';
+@import './scheduler.css';
+@import './business.css';
+@import './platform.css';
+@import './product.css';

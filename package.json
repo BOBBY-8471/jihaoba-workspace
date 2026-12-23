@@ -1,0 +1,47 @@
+{
+  "name": "jihaoba-workspace",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5182 --strictPort",
+    "review:build": "vite build --mode review --outDir portable/review",
+    "review": "npm run review:build && vite preview --outDir portable/review --host 127.0.0.1 --port 5190 --strictPort",
+    "review:html": "node tools/portable.mjs --review",
+    "check": "tsc --noEmit",
+    "build": "npm run check && vite build",
+    "start": "node --experimental-strip-types tools/start.mjs",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "portable": "node tools/portable.mjs",
+    "release": "npm run build && npm test && npm run portable && npm run test:package",
+    "test:browser": "node tests/browser.mjs && node tests/browser.mjs --mobile && node tests/handoff.mjs && node tests/layout.mjs",
+    "test:offline": "node tests/browser.mjs --offline && node tests/browser.mjs --offline --mobile && node tests/handoff.mjs --offline && node tests/layout.mjs --offline",
+    "preview:images": "node tools/previews.mjs",
+    "test:package": "node tests/package.mjs",
+    "verify": "npm run release && npm run test:browser && npm run test:offline && npm run preview:images"
+  },
+  "dependencies": {
+    "lucide-react": "1.21.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "react-router-dom": "6.30.4",
+    "zustand": "5.0.8",
+    "echarts": "6.0.0",
+    "fflate": "0.8.2"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.1",
+    "tailwindcss": "4.3.1",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@types/node": "24.10.1",
+    "@vitejs/plugin-react": "6.0.3",
+    "typescript": "5.9.3",
+    "vite": "8.1.0",
+    "playwright": "1.60.0",
+    "prettier": "3.6.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

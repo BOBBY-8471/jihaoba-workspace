@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#5159eb" />
+    <link rel="icon" type="image/svg+xml" href="/src/logo.svg" />
+    <title>吉号吧 · 企业 AI 营销工作台</title>
+    <script>
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem('jhb.appearance') ||
+          (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      } catch {}
+    </script>
+    <style>
+      html[data-theme='dark'] {
+        background: #101420;
+      }
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
