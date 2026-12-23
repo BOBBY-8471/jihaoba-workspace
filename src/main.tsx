@@ -14,10 +14,7 @@ import {
   ClipboardList,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { createRoot } from 'react-dom/client'
 import {
-  BrowserRouter,
-  HashRouter,
   Navigate,
   Route,
   Routes,
@@ -67,7 +64,6 @@ import { Agents } from './agents.tsx'
 import { Sources, Team } from './manage.tsx'
 import { Panels, alertItems } from './panels.tsx'
 import { BriefPage } from './manuscript.tsx'
-import './style.css'
 import './editorial.css'
 
 const admins: [string, string, Icon][] = [
@@ -476,11 +472,10 @@ class Guard extends Component<{ children: ReactNode }, { bad: boolean }> {
     )
   }
 }
-const Router = location.protocol === 'file:' ? HashRouter : BrowserRouter
-createRoot(document.getElementById('root')!).render(
-  <Guard>
-    <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+export default function Workspace() {
+  return (
+    <Guard>
       <App />
-    </Router>
-  </Guard>,
-)
+    </Guard>
+  )
+}

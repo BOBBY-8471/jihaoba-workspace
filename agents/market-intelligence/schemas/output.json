@@ -1,0 +1,75 @@
+{
+  "type": "object",
+  "required": ["hotspots", "ideas"],
+  "additionalProperties": false,
+  "properties": {
+    "hotspots": {
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "type": "object",
+        "required": ["id", "relation"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^H[1-9][0-9]*$"
+          },
+          "relation": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 180
+          }
+        }
+      }
+    },
+    "ideas": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["title", "topic", "audience", "angle", "reason", "inquiry", "caution", "refs"],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 65
+          },
+          "topic": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "audience": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "angle": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "inquiry": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "caution": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "refs": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "pattern": "^E[1-9][0-9]*$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

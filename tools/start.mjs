@@ -71,7 +71,7 @@ const server = http.createServer(async (req, res) => {
       return
     }
     const pathname = decodeURIComponent(new URL(req.url, origin).pathname)
-    if (pathname === '/' || pathname === '/index.html' || /^\/(work|admin)(\/[^.]*)?$/.test(pathname)) {
+    if (pathname === '/' || pathname === '/index.html' || /^\/(work|admin|dev)(\/[^.]*)?$/.test(pathname)) {
       res.setHeader('Content-Type', mime['.html'])
       res.end(
         (await readFile(path.join(dist, 'index.html'), 'utf8')).replace(
