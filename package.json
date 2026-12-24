@@ -1,0 +1,35 @@
+{
+  "name": "jihaoba-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.ts",
+    "dev": "node --disable-warning=ExperimentalWarning server/index.ts --dev",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 tests/*.test.ts"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "0.1.80",
+    "express": "4.22.1",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "5.2.5",
+    "@fontsource-variable/noto-sans-sc": "5.2.5",
+    "@types/express": "4.17.25",
+    "@types/node": "24.10.1",
+    "@types/papaparse": "5.3.16",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "lucide-react": "1.21.0",
+    "papaparse": "5.5.3",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "read-excel-file": "6.0.1",
+    "typescript": "5.9.3",
+    "vite": "8.1.0"
+  }
+}
