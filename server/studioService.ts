@@ -1,7 +1,7 @@
 import {z} from 'zod'
-import {isAdmin} from '../shared/model.ts'
+import {isAdmin,canReadNumber,assetLabel} from '../shared/model.ts'
 import type {Asset,Base} from '../shared/model.ts'
-import {factConflict,recommend,styleCompatible,unique} from '../shared/studio.ts'
+import {factConflict,recommend,styleCompatible,unique,multipleCarriers} from '../shared/studio.ts'
 import type {Design,StyleItem} from '../shared/studio.ts'
 import {ensure,uid} from './database.ts'
 import type {Store,Session} from './database.ts'
@@ -22,6 +22,7 @@ export function usableImage(db:Store,s:Session,file:string){
   return f.scope==='asset'&&db.all('assets').some(a=>a.photo===file)
 }
 export function validateDesign(db:Store,s:Session,d:Design,ps:Asset[],final=false){
+  if(d.number==='完整号码'&&ps.length)ensure(canReadNumber(s.member),'无权查看完整号码，请使用脱敏展示。',403)
   if(d.styleId){
     const style=db.need('styles',d.styleId)
     ensure(style.status==='enabled','所选风格未启用，请更换风格')
@@ -42,7 +43,7 @@ export function validateDesign(db:Store,s:Session,d:Design,ps:Asset[],final=fals
     if(ps.length>1)ensure([10,11,17].includes(d.layout),'请选择双号码对比、多号码合集或多运营商对比排版')
     if([10,11,17].includes(d.layout)||d.number==='多号码展示'||d.brandMode==='对比展示')ensure(ps.length>=2,'对比与合集需要至少两个在库商品')
     if(d.layout===10)ensure(ps.length===2,'双号码对比只支持两个商品')
-    if(d.layout===17)ensure(new Set(ps.map(a=>a.carrier)).size>1,'多运营商对比需要选择不同运营商的商品')
+    if(d.layout===17)ensure(multipleCarriers(ps),'多运营商对比需要选择不同运营商的商品')
     ensure(ps.length<=6,'单张海报最多展示 6 个号码，请减少商品数量')
     if(d.number==='完整号码')ensure(ps.every(p=>!p.title.includes('*')),'原始资料为脱敏号码，无法恢复完整号码')
     ensure(d.title||ps.length,'请填写创作标题')
@@ -65,7 +66,7 @@ export function studioAct(db:Store,s:Session,action:string,data:unknown,now:numb
     const matches=recommend(styles,a,db.all('works'),now,round)
     ensure(matches.length,'暂无可用的适配风格，请先在风格空间启用风格')
     db.put('recommendations',{...base(old),id,round,styleIds:matches.map(m=>m.style.id)})
-    db.log(user,'推荐方案',id,a.title,'本地规则 · '+matches.length+' 个方向')
+    db.log(user,'推荐方案',id,assetLabel(a),'本地规则 · '+matches.length+' 个方向')
     return {id,count:matches.length}
   }
   if(action==='draft'){

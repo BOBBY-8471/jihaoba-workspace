@@ -1,9 +1,9 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {Check,ChevronDown,ChevronRight,Clapperboard,Download,Expand,ImagePlus,Images,Layers,Palette,RefreshCw,RotateCcw,Save,Sparkles,Undo2,X} from 'lucide-react'
-import {assetLabel,author,fileUrl,formatName,kindName,platforms,yuan} from '../shared/model'
+import {author,canReadNumber,fileUrl,formatName,kindName,platforms,yuan} from '../shared/model'
 import type {Asset,Format,Kind} from '../shared/model'
 import {city,features,grade,linkedIds,rentLabel,tailOf} from '../shared/promotion'
-import {brandModes,buildDesign,chooseCity,describe,effectiveBrief,effects,emptyStyle,factConflict,infoFields,layouts,marketingTitle,numbers,ratios,scenes,styleCompatible,unique,visuals} from '../shared/studio'
+import {brandModes,buildDesign,chooseCity,describe,effectiveBrief,effects,emptyStyle,factConflict,infoFields,layouts,marketingTitle,multipleCarriers,numbers,ratios,scenes,styleCompatible,unique,visuals} from '../shared/studio'
 import type {Design,StyleItem} from '../shared/studio'
 import {api,useApp,useBusy} from './context'
 import type {Panel} from './context'
@@ -76,7 +76,7 @@ function ProductSettings({d,ps,change}:{d:Design;ps:Asset[];change:Patch}){
     {d.brandMode!=='不展示'&&<Field label="品牌视觉融入程度"><Choices value={d.emphasis} items={['轻度','标准','突出']} onChange={emphasis=>change({emphasis})}/></Field>}
     {d.brandMode==='Logo 展示'&&(files.length?<Field label="品牌素材"><Select aria="选择品牌 Logo" value={d.logo} options={files.map(i=>[i.file,i.title] as const)} onChange={logo=>change({logo})}/></Field>:<Note tone="warn">请先在素材资源中上传对应运营商的品牌素材并启用。</Note>)}
     <Field label="号码展示" hint={d.number==='完整号码'?'将公开完整号码，请确认企业允许公开。':undefined}>
-      <Choices items={numbers.filter(n=>ps.length>1||n!=='多号码展示')} value={d.number} onChange={number=>change({number,fields:unique([...d.fields,'手机号码'])})}/>
+      <Choices items={numbers.filter(n=>(ps.length>1||n!=='多号码展示')&&(n!=='完整号码'||canReadNumber(s.me)))} value={d.number} onChange={number=>change({number,fields:unique([...d.fields,'手机号码'])})}/>
     </Field>
     <Field label="数字呈现"><Choices items={effects} value={d.effect} onChange={effect=>change({effect})}/></Field>
   </>
@@ -165,7 +165,7 @@ export function Editor({m,embedded=false}:{m:Panel;embedded?:boolean}){
     ps.length>1&&![10,11,17].includes(d.layout)?'多商品请选择双号码、多号码合集或多运营商对比布局':
     [10,11,17].includes(d.layout)&&ps.length<2?'请关联至少两件在库商品，或更换单图布局':
     d.layout===10&&ps.length!==2?'双号码对比只适合 2 件商品':
-    d.layout===17&&new Set(ps.map(a=>a.carrier)).size<2?'多运营商对比需要选择不同运营商的商品':
+    d.layout===17&&!multipleCarriers(ps)?'多运营商对比需要选择不同运营商的商品':
     d.number==='完整号码'&&ps.some(a=>a.title.includes('*'))?'脱敏商品不能恢复完整号码':
     !Number.isInteger(d.quantity)||d.quantity<1||d.quantity>12?'图文数量范围为 1 到 12 张':'')
   const similar=useMemo(()=>{
@@ -210,7 +210,7 @@ export function Editor({m,embedded=false}:{m:Panel;embedded?:boolean}){
     const shouldReset=!d.title||before||kind==='product'&&!linked
     change({title:shouldReset?base.title:d.title,subtitle:shouldReset?base.subtitle:d.subtitle,
       fields:base.fields,number:base.number,brandMode:base.brandMode,logo:'',regionMode:base.regionMode,region:base.region,
-      layout:multi?(d.layout===11?11:products.length===2&&d.layout!==17?10:new Set(products.map(a=>a.carrier)).size>1?17:11):[10,11,17].includes(d.layout)&&ps.length>1?1:d.layout})
+      layout:multi?(d.layout===11?11:products.length===2&&d.layout!==17?10:multipleCarriers(products)?17:11):[10,11,17].includes(d.layout)&&ps.length>1?1:d.layout})
     remember([])
   }
   function applyStyle(i:StyleItem){
@@ -306,7 +306,7 @@ export function Editor({m,embedded=false}:{m:Panel;embedded?:boolean}){
   </section>
   const body=<div className={'studio-editor editor-'+tab}>
     <div className="design-top"><div className="design-facts">
-      {ps.length?ps.map(a=><button type="button" onClick={()=>show({type:'asset',id:a.id})} key={a.id}><b>{assetLabel(a)}</b><Carrier name={a.carrier}/><span>{city(a.region)} · {grade(a)}</span><span>¥{yuan(a.price)} · {rentLabel(a)}</span></button>):<strong>{first?.title||'自定义创作'}</strong>}
+      {ps.length?ps.map(a=><button type="button" onClick={()=>show({type:'asset',id:a.id})} key={a.id}><b>{a.title}</b><Carrier name={a.carrier}/><span>{city(a.region)} · {grade(a)}</span><span>¥{yuan(a.price)} · {rentLabel(a)}</span></button>):<strong>{first?.title||'自定义创作'}</strong>}
     </div>
     <Button variant="text" className="sm" onClick={()=>{if(custom&&!title&&!ps.length)chooseSource('product');setStep(0);showTab('configure');expand(true)}}>{ps.length?'编辑选择':'选择商品'}</Button></div>
     <div className="editor-tabs"><Segmented items={[['configure','创作配置'],['preview','画面预览'],['resource','参考图片']]} value={tab} onChange={showTab}/></div>
@@ -315,7 +315,7 @@ export function Editor({m,embedded=false}:{m:Panel;embedded?:boolean}){
     {sure&&<div className="confirm-layer"><div className="confirm-design stack">
       <div className="row-between"><h2>确认制作内容</h2><IconButton label="返回调整" icon={X} onClick={()=>check(false)}/></div>
       <div className="confirm-cover"><img src={preview} alt="确认画面"/><div className="stack"><h3>{d.title||d.styleName}</h3>
-        {ps.map(a=><p key={a.id}>{assetLabel(a)} · {a.carrier} · {a.region} · {grade(a)}<br/>¥{yuan(a.price)}　{rentLabel(a)}</p>)}
+        {ps.map(a=><p key={a.id}>{a.title} · {a.carrier||'运营商待核实'} · {a.region} · {grade(a)}<br/>¥{yuan(a.price)}　{rentLabel(a)}</p>)}
         {!ps.length&&<p>{d.subtitle||first?.title}</p>}
         <div className="wrap">{outputs.map(o=><Label key={o.format+o.platform}>{o.platform} · {o.format==='image'?d.quantity+' 张图文':'脚本与封面'}</Label>)}</div></div>
       </div>

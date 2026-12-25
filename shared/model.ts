@@ -1,4 +1,8 @@
 import type { Design, StyleItem, Recommendations, DirectionDraft, ShootingPlan } from './studio.ts'
+import type { Knowledge, Study } from './research.ts'
+import {ideaCategories} from './creative.ts'
+import type {Creative,IdeaConfig,IdeaJob,IdeaSchedule} from './creative.ts'
+import type {MarketConfig,MarketJob,MarketPoint,MarketSchedule} from './market.ts'
 export type Space = 'demo' | 'company'
 export type View = 'admin' | 'staff'
 export const kinds = ['product','idea','insight'] as const
@@ -9,7 +13,7 @@ export const deptName: Record<Kind | 'live', string> = {
 }
 export const categories = {
   product: ['4A','5A','6A','7A','8A','个性号码'],
-  idea: ['互动竞猜','用户投票','趣味营销','情感营销','数字挑战','节日创意','系列栏目','优秀案例','视觉创意','其他'],
+  idea: ideaCategories,
   insight: ['高频问题','客户咨询','购买疑虑','行业资讯','平台热点','竞品观察','价格需求','使用场景','内容偏好','销售反馈','直播反馈','其他'],
   material: ['企业资料','业务知识','品牌资产','图片素材','视频素材','文案素材','客户素材','创作参考','运营经验'],
 }
@@ -44,7 +48,11 @@ export interface Asset extends Base {
   kind:Kind; title:string; category:string; description:string; state:'active'|'paused'|'out'
   // Product prices are stored as integer fen.
   price:number; rent:number; rentKnown?:boolean; region:string; carrier:string; photo:string
+  // Optional for existing databases. An unknown operator is never a real brand.
+  carrierPending?:boolean; regionPending?:boolean; tariffText?:string
+  origin?:{file:string;sheet:string;row:number;category:string;cachedRegion:boolean}
   formats:Format[]; source:string; value:'高'|'中'|'低'; topic:string; evidence:string
+  creative?:Creative
 }
 export type AssetInput = Omit<Asset,keyof Base>
 export const blankAsset = (kind:Kind):AssetInput => ({
@@ -71,7 +79,7 @@ export interface Work extends Base {
   generatedAt:number; startedAt:number; reason:string; revision:string; url:string; channelAccount:string; feedback:Feedback|null
   agentId:string; sample:boolean
   design?:Design; productIds?:string[]; shooting?:ShootingPlan; signature?:string; reviewNeeded?:boolean
-  productFacts?:Pick<Asset,'id'|'title'|'category'|'price'|'rent'|'rentKnown'|'carrier'|'region'|'description'>[]
+  productFacts?:Pick<Asset,'id'|'title'|'category'|'price'|'rent'|'rentKnown'|'tariffText'|'carrier'|'region'|'description'>[]
 }
 export interface Produce {
   kind:Kind; sources:string[]; planId:string; outputs:{format:Format; platform:string}[]
@@ -95,10 +103,13 @@ export interface Notice {id:string; at:number; title:string; content:string; tar
 export interface State {
   space:Space; view:View; me:Member; companyExists:boolean; now:number; revision:number
   people:Person[]; members:Member[]; assets:Asset[]; plans:Plan[]; works:Work[]; materials:Material[]
+  knowledge:Knowledge[]; studies:Study[]
+  ideaConfig:IdeaConfig[]; ideaJobs:IdeaJob[]; ideaSchedules:IdeaSchedule[]
+  marketConfig:MarketConfig[]; marketJobs:MarketJob[]; marketPoints:MarketPoint[]; marketSchedules:MarketSchedule[]
   styles:StyleItem[]; recommendations:Recommendations[]; drafts:DirectionDraft[]
   agents:Agent[]; skills:Skill[]; schedules:Schedule[]; events:Activity[]; notices:Notice[]
 }
-export type Collection = 'styles'|'recommendations'|'drafts'|'assets'|'plans'|'materials'|'works'|'agents'|'skills'|'schedules'
+export type Collection = 'styles'|'recommendations'|'drafts'|'assets'|'plans'|'materials'|'works'|'agents'|'skills'|'schedules'|'knowledge'|'studies'|'ideaConfig'|'ideaJobs'|'ideaSchedules'|'marketConfig'|'marketJobs'|'marketPoints'|'marketSchedules'
 export type Item<C extends Collection> = State[C][number]
 export const DAY = 86400000
 export function dayKey(time:number) {return new Date(time+8*3600000).toISOString().slice(0,10)}
@@ -115,12 +126,13 @@ export function cnDate(time:number) {
   return d.getUTCFullYear()+'年'+(d.getUTCMonth()+1)+'月'+d.getUTCDate()+'日 星期'+'日一二三四五六'[d.getUTCDay()]
 }
 export const yuan = (fen:number) => (fen/100).toLocaleString('zh-CN',{maximumFractionDigits:2})
-export const sourceLabel = (a:Pick<Asset,'kind'|'state'>) => a.state==='active'?(a.kind==='product'?'在库':'可用'):a.state==='paused'?'暂停推广':(a.kind==='product'?'已出库':'已归档')
+export const sourceLabel = (a:Pick<Asset,'kind'|'state'>) => a.state==='active'?(a.kind==='product'?'在库':'可用'):a.state==='paused'?(a.kind==='idea'?'待确认':'暂停推广'):(a.kind==='product'?'已出库':'已归档')
 export function mask(value:string) {
   return value.replace(/^(1\d{2})\d{4}(\d{4})$/,'$1****$2')
 }
 export const isAdmin=(m:Member)=>m.roles.includes('管理员')
 export const can=(m:Member,g:Grant)=>isAdmin(m)||m.grants.includes(g)
+export const canReadNumber=(m:Member)=>can(m,'editProduct')||can(m,'addProduct')
 export const author=(s:State,id:string)=>s.people.find(m=>m.id===id)?.name ?? (id==='system'?'系统':'未指定')
 export const makerId=(kind:Kind,format:Format) => kind+'-'+format
 export const assetLabel=(asset:Pick<Asset,'kind'|'title'>)=>asset.kind==='product'?mask(asset.title):asset.title

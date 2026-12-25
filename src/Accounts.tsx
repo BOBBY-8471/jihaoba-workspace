@@ -1,3 +1,5 @@
+import {DeepSeekSettings} from './DeepSeek'
+import {activityLabels} from '../shared/research'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowRightLeft, Building2, Check, ChevronRight, Eye, EyeOff, KeyRound, LogOut, Monitor, Pencil, Plus, Search, Settings, ShieldCheck, UserRound, Users } from 'lucide-react'
 import type { App,DemoProfile, SignIn, Panel } from './context'
@@ -131,7 +133,7 @@ export function SettingsPage(){
   const {rows,pager}=usePage(members,12,q+role)
   return <div className="page-stack">
     <PageTitle title="系统设置">{tab==='members'&&<Button variant="primary" icon={Plus} onClick={()=>show({type:'member'})}>添加成员</Button>}</PageTitle>
-    <Segmented style="tabs" items={[['members','成员与权限'],['log','操作记录'],['system','工作空间']]} value={tab} onChange={v=>go('settings',{tab:v})}/>
+    <Segmented style="tabs" items={[['members','成员与权限'],['log','操作记录'],['ai','AI 配置'],['system','工作空间']]} value={tab} onChange={v=>go('settings',{tab:v})}/>
     {tab==='members'?<section className="box data-box">
       <div className="toolbar"><SearchBox value={q} onChange={setQ} placeholder="搜索成员或账号"/><Select options={[['','全部角色'],...roles]} aria="成员角色" value={role} onChange={choose}/><span className="grow"/><small>共 {members.length} 位成员</small></div>
       {rows.length?<div className="member-list">{rows.map(m=><div className="member-row" key={m.id}>
@@ -140,9 +142,9 @@ export function SettingsPage(){
         <span className="member-access">{isAdmin(m)?'全部管理权限':m.grants.map(g=>rights[g]).join('、')||'基础员工权限'}</span>
         <div className="row-between"><Label tone={m.enabled?'green':'gray'} dot>{m.enabled?'正常':'已停用'}</Label><Button variant="text" onClick={()=>show({type:'member',id:m.id})}>编辑</Button></div>
       </div>)}</div>:<Empty title="未找到匹配的成员"/>}
-      {pager}</section>:tab==='log'?<Log/>:<section className="box padded stack">
+      {pager}</section>:tab==='log'?<Log/>:tab==='ai'?<DeepSeekSettings/>:<section className="box padded stack">
         <SectionHead title="本地工作空间"><Label tone={s.space==='demo'?'orange':'green'}>{s.space==='demo'?'演示空间':'正式空间'}</Label></SectionHead>
-        <dl className="detail-dl"><dt>工作台</dt><dd>吉号吧 AI 数字员工工作台 · 第一阶段</dd><dt>访问范围</dt><dd>本机浏览器 · 127.0.0.1</dd><dt>数据存储</dt><dd>本地 SQLite · data/{s.space}</dd><dt>日期口径</dt><dd>北京时间（UTC+8），按实际操作时间统计</dd><dt>内容制作</dt><dd>本地模板样稿与人工上传。尚未接入 AI 执行环境。</dd><dt>发布方式</dt><dd>员工手动发布，再在作品详情内登记。</dd></dl>
+        <dl className="detail-dl"><dt>工作台</dt><dd>美号网 AI 数字员工工作台</dd><dt>访问范围</dt><dd>本机浏览器 · 127.0.0.1</dd><dt>数据存储</dt><dd>本地 SQLite · data/{s.space}</dd><dt>日期口径</dt><dd>北京时间（UTC+8），按实际操作时间统计</dd><dt>内容制作</dt><dd>本地模板样稿与人工上传。AI 研究使用 DeepSeek。</dd><dt>发布方式</dt><dd>员工手动发布，再在作品详情内登记。</dd></dl>
         <Note>{s.space==='demo'?'当前为演示空间，示例账号可直接切换。正式空间单独管理登录密码与资料，请将真实业务数据录入正式空间。':'正式空间与演示空间相互独立。请定期备份数据库和上传文件，备份操作见项目使用说明。'}</Note>
         <div className="wrap">{s.space==='demo'&&!s.companyExists?<Button variant="primary" icon={Building2} onClick={()=>show({type:'setup'})}>启用正式空间</Button>:<Button icon={ArrowRightLeft} onClick={()=>void auth('logout')}>退出并切换空间</Button>}<Button icon={UserRound} onClick={()=>show({type:'profile'})}>个人设置</Button></div>
       </section>}
@@ -151,7 +153,8 @@ export function SettingsPage(){
 function Log(){
   const {state:s,show}=useApp()
   const [q,setQ]=useState(''),[who,setUser]=useState('')
-  const list=s.events.filter(e=>(!who||e.actor===who)&&(e.action+e.label+e.detail+author(s,e.actor)).toLowerCase().includes(q.trim().toLowerCase()))
+  const label=activityLabels(s)
+  const list=s.events.filter(e=>(!who||e.actor===who)&&(e.action+e.label+label(e)+e.detail+author(s,e.actor)).toLowerCase().includes(q.trim().toLowerCase()))
   const {rows,pager}=usePage(list,20,q+who)
   return <section className="box data-box">
     <div className="toolbar"><SearchBox value={q} onChange={setQ} placeholder="搜索操作、内容或成员"/><Select value={who} aria="操作人" options={[['','全部成员'],['system','系统'],...s.people.map(m=>[m.id,m.name] as const)]} onChange={setUser}/></div>
@@ -159,7 +162,7 @@ function Log(){
     {rows.map(e=>{
       const work=s.works.find(w=>w.id===e.target)
       const asset=s.assets.find(a=>a.id===e.target)
-      return <tr key={e.id}><td>{stamp(e.at)}</td><td>{author(s,e.actor)}</td><td>{e.action}</td><td>{work||asset?<button className="link ellipsis" onClick={()=>show({type:work?'work':'asset',id:e.target})}>{e.label}</button>:e.label}</td><td><div className="ellipsis" title={e.detail}>{e.detail||'—'}</div></td></tr>
+      return <tr key={e.id}><td>{stamp(e.at)}</td><td>{author(s,e.actor)}</td><td>{e.action}</td><td>{work||asset?<button className="link ellipsis" onClick={()=>show({type:work?'work':'asset',id:e.target})}>{label(e)}</button>:label(e)}</td><td><div className="ellipsis" title={e.detail}>{e.detail||'—'}</div></td></tr>
     })}
     </tbody></table></div>
     {!rows.length&&<Empty title="未找到操作记录"/>}{pager}

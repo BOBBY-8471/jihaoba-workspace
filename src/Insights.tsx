@@ -1,6 +1,8 @@
 import {useMemo,useState} from 'react'
 import {ArrowRight,Bell,Bot,CheckCheck,ChevronRight,ClipboardCheck,Download,FileText,Layers,Package,Search,Users} from 'lucide-react'
-import {author,dayKey,DAY,formatName,kindName,relative,stamp} from '../shared/model'
+import {mask,author,dayKey,DAY,formatName,kindName,relative,stamp} from '../shared/model'
+import {productCode} from '../shared/catalog'
+import {marketSearchText} from '../shared/market'
 import type {Kind, Work} from '../shared/model'
 import {useApp} from './context'
 import type {Panel,Page} from './context'
@@ -72,6 +74,8 @@ export function Notifications(){
       {rows.map(n=><button key={n.id} className={n.read?'':'unread'} onClick={()=>{
         if(!n.read)void read(n.id)
         if(n.target==='settings'&&s.view==='admin')go('settings',{tab:'system'})
+        else if(n.target==='market-daily'&&s.view==='admin')go('insight',{tab:'daily'})
+        else if(s.view==='admin'&&s.marketJobs?.some(j=>j.id===n.target))show({type:'marketTask',id:n.target})
         else if(s.works.some(w=>w.id===n.target))show({type:'work',id:n.target})
       }}><div className="row-between"><strong>{n.title}</strong><small>{relative(n.at,s.now)}</small></div><p>{n.content}</p></button>)}
       {!rows.length&&<Empty icon={Bell} title="暂无通知"/>}{s.notices.length>10&&pager}
@@ -86,20 +90,21 @@ export function SearchPanel(){
   const search=q.toLowerCase().trim()
   const hits=useMemo(()=>{
     const list:Hit[]=[]
-    for(const a of s.assets)list.push({type:'asset',id:a.id,label:a.title,extra:kindName[a.kind]+'库 · '+a.category,match:a.category+a.region+a.carrier+a.description+a.source})
+    for(const p of s.marketPoints||[])if(!p.ignored&&!p.archived)list.push({type:'marketDetail',id:p.id,label:p.title,extra:'市场需求库 · '+p.category+' · '+p.origin,match:marketSearchText(p)})
+    for(const a of s.assets)list.push({type:'asset',id:a.id,label:a.title,extra:kindName[a.kind]+'库 · '+a.category+(a.kind==='product'?' · '+a.region+' · '+productCode(a.id):''),match:mask(a.title)+a.category+a.region+a.carrier+a.description+a.source})
     for(const p of s.plans)list.push({type:'plan',id:p.id,label:p.title,extra:'营销方案',match:p.audience+p.strategy})
     for(const w of s.works)list.push({type:'work',id:w.id,label:w.title,extra:w.platform+' · '+formatName[w.format]+' · '+relative(w.createdAt,s.now),match:w.body+w.tags+w.platform+author(s,w.assignee)})
     for(const a of s.agents)list.push({type:'agent',id:a.id,label:a.title,extra:'数字员工',match:a.goal})
     for(const m of s.materials)list.push({type:'material',id:m.id,label:m.title,extra:'企业素材',match:m.description+m.category})
-    return list.filter(h=>(!group||h.type===group)&&(h.label+h.match+h.extra).toLowerCase().includes(search))
+    return list.filter(h=>(!group||h.type===group||group==='asset'&&h.type==='marketDetail')&&(h.label+h.match+h.extra).toLowerCase().includes(search))
   },[s,group,search])
   const {rows,pager}=usePage(hits,9,q+group)
   return <Drawer title="搜索工作台" size="medium">
     <div className="stack search-panel">
-      <SearchBox className="full" autoFocus value={q} onChange={set} placeholder="输入号码、作品标题、选题或关键词"/>
+      <SearchBox className="full" autoFocus value={q} onChange={set} placeholder="输入号码、需求、作品标题或关键词"/>
       <Segmented style="pills" value={group} onChange={change} items={[['','全部'],['asset','三库资料'],['plan','营销方案'],['work','作品'],...(s.view==='admin'?[['agent','数字员工'] as const,['material','素材'] as const]:[])]}/>
-      <div className="related">{rows.map(h=><button key={h.id} onClick={()=>show({type:h.type,id:h.id})}>
-        <span className="dept-icon tone-green">{h.type==='agent'?<Bot size={17}/>:h.type==='asset'?<Layers size={17}/>:<FileText size={17}/>}</span>
+      <div className="related">{rows.map(h=><button key={h.id} onClick={()=>s.view==='admin'&&h.type==='asset'&&s.assets.some(a=>a.id===h.id&&a.kind==='product')?go('product',{product:h.id}):show({type:h.type,id:h.id})}>
+        <span className="dept-icon tone-green">{h.type==='agent'?<Bot size={17}/>:h.type==='asset'||h.type==='marketDetail'?<Layers size={17}/>:<FileText size={17}/>}</span>
         <div className="grow"><strong className="ellipsis">{h.label}</strong><small>{h.extra}</small></div><ChevronRight size={15}/>
       </button>)}{!rows.length&&<Empty title="没有找到相关内容" icon={Search}/>}</div>{pager}
     </div>
@@ -107,9 +112,20 @@ export function SearchPanel(){
 }
 export function Help(){
   const {state:s,show,go}=useApp()
-  return <Drawer title="使用帮助" size="side" sub="吉号吧 · AI 数字员工工作台">
+  return <Drawer title="使用帮助" size="side" sub="美号网 · AI 数字员工工作台">
     <div className="stack detail-text">
       <Note>{s.space==='demo'?'你正在使用演示空间。这里的作品、业务数据和成员均为示例，适合测试操作流程。':'你正在使用正式空间。数据保存在当前电脑，建议定期备份。'}</Note>
+      {s.view==='admin'&&<><h3>怎样研究单品或一组号码？</h3>
+        <p className="prose">在商品库批量导入库存，核对调价和待核实资料。点击号码或分组查看详情，也可以勾选 2～6 件在库号码做对比研究。研究使用 DeepSeek。管理员可在「系统设置」的「AI 配置」中检查密钥。营销点中的客户判断需要人工核验，原始商品依据可以回看。</p>
+        <button className="outline-row" onClick={()=>go('product',{view:'research'})}><Package size={16}/><span className="grow">AI 商品研究</span><ArrowRight size={15}/></button></>}
+      <h3>怎样记录和研究客户需求？</h3>
+      <p className="prose">在市场需求库记录客户为什么想买、为什么犹豫，以及什么事会让他考虑升级。卡片里的内心独白是模拟表达，真实引文请看「证据来源」。潜在推理会标为待验证，商业评分另算。{s.view==='admin'&&'在「市场研究」里可让研究员自主选题，也可指定方向或直接提问。「研究记录」保留每次选题、补查过程、原文和结果。历史服务问题可在「筛选 → 需求状态」中查看。'}</p>
+      <button className="outline-row" onClick={()=>s.view==='admin'?go('insight'):go('marketing',{kind:'insight'})}><Layers size={16}/><span className="grow">市场需求库</span><ArrowRight size={15}/></button>
+      {s.view==='admin'&&<>
+        <h3>怎样每天收到新线索？</h3>
+        <p className="prose">在「定时研究」确认每天的时间、目标和预算后启用。工作台服务运行时自动研究，完成后点右上角铃铛看结果。找不到足够原文时，AI 可以补充待验证假设。</p>
+        <button className="outline-row" onClick={()=>go('insight',{tab:'daily'})}><Bell size={16}/><span className="grow">市场需求部定时研究</span><ArrowRight size={15}/></button>
+      </>}
       <h3>怎样发起制作？</h3>
       <p className="prose">到商品库选择一个或多个在库商品，或单独选择一条创意、情报。点击「制作内容」，选定形式、平台和数量后提交。可以同时制作图文和视频。</p>
       <button className="outline-row" onClick={()=>show({type:'produce'})}><Layers size={16}/><span className="grow">发起制作</span><ArrowRight size={15}/></button>
@@ -123,7 +139,7 @@ export function Help(){
         <p className="prose">在系统设置中添加成员、设置初始密码和角色。每位员工都可以查看三个库和领取作品，商品库存与直播权限可单独配置。</p>
         <button className="outline-row" onClick={()=>go('settings')}><Users size={16}/><span className="grow">成员与权限</span><ArrowRight size={15}/></button></>}
       <h3>当前哪些功能可以使用？</h3>
-      <p className="prose">推广指数只计算已登记的发布，按 21 天轮换。本阶段使用本地规则推荐和模板制作图文、脚本及视频封面，也支持管理员上传实际成品。AI 执行、市场研究和自动化后续接入。直播中心当前支持手动排期及资料维护。登记发布不会向外部平台发送内容。</p>
+      <p className="prose">上次推广时间只计算成功登记的发布。按北京时间，0～6 天为绿色，7～13 天为黄色，14～20 天为橙色，满 21 天为红色，从未推广为灰色。管理员可手动发起商品、创意与市场研究。创作推荐和图文、脚本及视频封面仍使用本地规则与模板，支持上传实际成品。直播中心支持手动排期及资料维护。登记发布不会向外部平台发送内容。</p>
     </div>
   </Drawer>
 }

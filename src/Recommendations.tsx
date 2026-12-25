@@ -1,41 +1,35 @@
 import {useMemo,useState} from 'react'
-import {ArrowRight,ChevronDown,CircleHelp,Clapperboard,FileText,GalleryVerticalEnd,Images,Palette,Plus,RefreshCw,Sparkles,Trash2} from 'lucide-react'
-import {assetLabel,author,fileUrl,formatName,kindName,stamp,statusName,yuan} from '../shared/model'
+import {ArrowRight,ChevronDown,FileText,GalleryVerticalEnd,Palette,Plus,RefreshCw,Sparkles,Trash2} from 'lucide-react'
+import {author,fileUrl,formatName,kindName,stamp,statusName,yuan} from '../shared/model'
 import type {Asset,Work} from '../shared/model'
-import {city,carrierShort,carrierColor,carriers,daysSince,features,grade,lastLabel,linkedIds,priority,promotionIndex,rentLabel,tailOf} from '../shared/promotion'
-import type {Promotion} from '../shared/promotion'
+import {city,carrierShort,carrierColor,carriers,daysSince,features,grade,lastLabel,linkedIds,promotionTone,rentLabel,tailOf} from '../shared/promotion'
+import type {PromotionHistory} from '../shared/promotion'
 import {buildDesign,layouts,matchStyle,supports} from '../shared/studio'
 import type {Suggestion} from '../shared/studio'
 import {useApp,useBusy} from './context'
-import {Button,Drawer,Empty,ErrorText,Label,Note,Platform,Segmented,Status} from './ui'
+import {Button,Empty,ErrorText,Label,Note,Platform,Segmented,Status} from './ui'
 
 export function Carrier({name,full=false}:{name:string;full?:boolean}){
   const i=carriers.indexOf(name)
-  return <span className="carrier-chip" style={{color:carrierColor[i]||'#6f7e8d'}}><i/>{full?name||'未填写':carrierShort(name)}</span>
+  return <span className="carrier-chip" style={{color:carrierColor[i]||'#6f7e8d'}}><i/>{full?name||'待核实':carrierShort(name)}</span>
 }
-export function Score({a,index}:{a:Asset;index:Promotion}){
-  const {show}=useApp()
-  if(index.score===null)return <span className="small">{a.state==='out'?'已出库':'暂停推广'}</span>
-  const [label,color]=priority(index.score)
-  return <button type="button" className="promo-score" style={{color}} aria-label={'查看推广指数 '+index.score+' 的原因'} title={[label,...index.reasons].join('\n')} onClick={e=>{e.stopPropagation();show({type:'score',id:a.id})}}>
-    <i/>{index.score}<span>{label}</span>
+export const promotionHelp='按北京时间统计成功发布的日期。0～6 天为绿色，7～13 天为黄色，14～20 天为橙色，满 21 天为红色。灰色表示从未推广。'
+export function PromotionLegend(){
+  return <div className="promo-legend" aria-label="推广时间颜色说明">
+    <span>距上次推广</span>
+    {([[0,'0～6 天'],[7,'7～13 天'],[14,'14～20 天'],[21,'21 天及以上'],[Infinity,'从未推广']] as const).map(([days,label])=>
+      <span key={label} className={'last-promo '+promotionTone(days)}><span>{label}</span></span>)}
+  </div>
+}
+export function LastPromotion({at,onOpen}:{at:number;onOpen:()=>void}){
+  const {state:s}=useApp()
+  const days=daysSince(at,s.now)
+  if(!at)return <span className="last-promo never" title="还没有成功登记发布的作品"><span>{lastLabel(days)}</span></span>
+  const date=stamp(at),label=lastLabel(days)
+  return <button type="button" className={'last-promo '+promotionTone(days)} title={date+'（北京时间） · 查看关联作品'}
+    aria-label={'上次推广时间 '+date+'，'+label+'，查看关联作品'} onClick={e=>{e.stopPropagation();onOpen()}}>
+    <span>{label}</span><time dateTime={new Date(at).toISOString()}>{date.slice(0,4)===stamp(s.now).slice(0,4)?date.slice(5):date.slice(0,10)}</time>
   </button>
-}
-export function PromotionDetail({id}:{id:string}){
-  const {state:s,show}=useApp()
-  const a=s.assets.find(a=>a.id===id)!,result=promotionIndex(s.assets,s.works,s.now).get(id)!
-  const [name,color]=priority(result.score||0)
-  return <Drawer title="推广指数" size="small" footer={<div className="footer-right"><Button variant="primary" icon={Images} onClick={()=>show({type:'asset',id,key:'works'})}>查看关联作品</Button></div>}>
-    <div className="stack"><div className="score-head"><div><h2>{assetLabel(a)}</h2><small>{a.region} · {a.carrier} · {grade(a)}</small></div>
-      <div style={{color}}><b>{result.score??'—'}</b> {result.score===null?'停止推广':name}</div></div>
-      {['商品未推广时间','全国同尾号','同地域同尾号','运营商覆盖','待发布内容'].map((label,i)=>{
-        const max=[45,20,15,10,10][i]
-        return <section className="factor" key={label}><div className="row-between"><strong>{label}</strong><span>{Number(result.points[i].toFixed(2))} / {max} 分</span></div>
-          <div><i style={{width:result.points[i]/max*100+'%'}}/></div><p>{result.reasons[i]}</p></section>
-      })}
-      <Note>按北京时间统计近 21 个自然日，只有成功登记发布才更新最近推广时间。每个维度按权重计分，合计后四舍五入。</Note>
-    </div>
-  </Drawer>
 }
 export function useRecommendations(){
   const {state:s}=useApp()
@@ -49,7 +43,7 @@ export function useRecommendations(){
   },[s.styles,s.assets,s.recommendations])
 }
 
-export function Recommendations({a,index}:{a:Asset;index?:Promotion}){
+export function Recommendations({a,history}:{a:Asset;history?:PromotionHistory}){
   const {state:s,show,act,toast,confirm}=useApp()
   const task=useBusy(),[filter,setFilter]=useState('')
   const styles=useRecommendations().get(a.id)||[]
@@ -58,7 +52,7 @@ export function Recommendations({a,index}:{a:Asset;index?:Promotion}){
   const works=s.works.filter(w=>linkedIds(w).includes(a.id))
   const drafts=s.drafts.filter(d=>d.sourceIds.includes(a.id))
   const all=styles.map(i=>matchStyle(i,a,s.works,s.now)).sort((x,y)=>y.score-x.score)
-  const comparisons=prod?s.assets.filter(x=>x.id!==a.id&&x.kind==='product'&&x.state==='active'&&city(x.region)===city(a.region)&&tailOf(x)===tailOf(a)&&x.carrier!==a.carrier):[]
+  const comparisons=prod&&a.carrier?s.assets.filter(x=>x.id!==a.id&&x.kind==='product'&&x.state==='active'&&city(x.region)===city(a.region)&&tailOf(x)===tailOf(a)&&x.carrier&&x.carrier!==a.carrier):[]
   const others=comparisons.filter((x,i)=>comparisons.findIndex(p=>p.carrier===x.carrier)===i).slice(0,2)
   function recommend(){
     void task.run(async()=>{const r=await act('recommend',{id:a.id});setFilter('');toast('已匹配 '+r.count+' 个创作方向')})
@@ -87,7 +81,7 @@ export function Recommendations({a,index}:{a:Asset;index?:Promotion}){
         {!!all.length&&<Button icon={Palette} className="sm" onClick={custom}>自主搭配</Button>}
       </>}<Button variant="text" onClick={related}>关联作品 {works.length}<ArrowRight size={14}/></Button></div>
     </div>
-    {prod&&<div className="rec-facts"><span>{assetLabel(a)}</span><Carrier name={a.carrier} full/><span>{a.region}</span><span>{grade(a)}</span><span>¥{yuan(a.price)} · {rentLabel(a)}</span>
+    {prod&&<div className="rec-facts"><span>{a.title}</span><Carrier name={a.carrier} full/><span>{a.region}</span><span>{grade(a)}</span><span>¥{yuan(a.price)} · {rentLabel(a)}</span>
       {features(a.title).map(f=><Label key={f}>{f}</Label>)}
       {active&&!!others.length&&<Button variant="text" icon={GalleryVerticalEnd} onClick={()=>{
         const ps=[a,...others]
@@ -95,7 +89,7 @@ export function Recommendations({a,index}:{a:Asset;index?:Promotion}){
       }}>同城同尾号对比 · {others.length+1} 家运营商</Button>}
     </div>}
     {!prod&&<p className="prose">{a.description||a.topic}{a.source&&<small>　来源 · {a.source}</small>}</p>}
-    {active&&!!index?.pending&&<button className="reco-hint" onClick={related}>{index.reasons[4]} <ArrowRight size={14}/></button>}
+    {active&&!!history?.pending&&<button className="reco-hint" onClick={related}>已有 {history.images} 条图文、{history.videos} 条视频待发布。 <ArrowRight size={14}/></button>}
     <ErrorText text={task.error}/>
     {active&&all.length>0&&<Segmented style="pills" items={[['','全部推荐'],['未制作','未制作'],['已制作','已制作'],['已使用','已使用']]} value={filter} onChange={setFilter}/>}
     {!active?<Note>当前{kindName[a.kind]}已{a.state==='paused'?'暂停推广':prod?'出库':'归档'}，停止推荐和制作。可查看历史关联作品。</Note>:

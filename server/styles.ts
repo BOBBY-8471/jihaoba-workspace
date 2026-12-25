@@ -5,6 +5,7 @@ import { buildDesign, emptyStyle, recommend, visuals } from '../shared/studio.ts
 import type { StyleItem } from '../shared/studio.ts'
 import type { Store } from './database.ts'
 import { products } from './demoData.ts'
+import {productGoal,rotationSkill} from './productDefaults.ts'
 
 // These are editorial examples, never inferred from the digits.
 const demoGrades=['4A','4A','个性号码','4A','5A','个性号码','个性号码','8A','4A','5A','个性号码','6A','4A','个性号码','4A','个性号码']
@@ -59,9 +60,9 @@ export function upgradeStudio(db:Store,now=Date.now()){
       db.put('styles',item)
     }
     const rotation=db.find('skills','skill-2')
-    if(rotation?.title==='智能选品')db.put('skills',{...rotation,title:'推广轮换分析',details:rotation.version===1?'读取推广指数，核对近 21 天的尾号、城市、运营商覆盖及待发布情况。':rotation.details})
+    if(rotation?.title==='智能选品')db.put('skills',{...rotation,title:'推广轮换分析',details:rotation.version===1?rotationSkill:rotation.details})
     for(const agent of db.all('agents')){
-      const goal=agent.id==='product-planner'?'根据运营商、归属地、号码、企业等级、套餐和售价匹配创作方向与风格':
+      const goal=agent.id==='product-planner'?productGoal:
         agent.job==='video'?agent.goal.replace('分镜、剪辑与封面','口播、分镜、封面和拍摄建议'):agent.goal
       if(goal!==agent.goal)db.put('agents',{...agent,goal,output:agent.output.replace('视频成片','视频脚本、分镜'),
         instructions:agent.instructions.startsWith(agent.goal+'。')?agent.instructions.replace(agent.goal,goal):agent.instructions})

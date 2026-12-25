@@ -10,7 +10,7 @@ import { Avatar, Dropdown, IconButton } from './ui'
 const groups:{title:string;pages:Page[]}[]=[
   {title:'经营管理',pages:['home','analytics']},
   {title:'营销业务',pages:['product','idea','insight']},
-  {title:'风格空间',pages:['studio']},
+  {title:'视觉设计',pages:['studio']},
   {title:'内容运营',pages:['images','videos','live']},
   {title:'企业能力',pages:['agents','materials','auto']},
 ]
@@ -19,7 +19,7 @@ export const icons:Record<Page,LucideIcon>={
   studio:Palette,home:LayoutDashboard,analytics:ChartNoAxesCombined,product:Package,idea:Lightbulb,insight:Radar,images:Images,videos:Clapperboard,live:Radio,agents:Bot,materials:FolderOpen,auto:Workflow,settings:Settings,library:GalleryHorizontalEnd,marketing:Boxes,mine:UserRound,
 }
 export function Brand({label}:{label?:string}){
-  return <div className="brand"><img src="/mark.svg" alt="" width={36}/><strong>吉号吧</strong>{label&&<span>{label}</span>}</div>
+  return <div className="brand"><img src="/brand.svg" alt="" width={34} height={34}/><strong>美号网</strong>{label&&<span>{label}</span>}</div>
 }
 function UserMenu(){
   const {state:s,auth,show,go}=useApp()
@@ -56,9 +56,9 @@ export function Shell({children}:{children:ReactNode}){
   return <div className={`layout ${collapsed?'collapsed':''} ${admin?'admin':'staff'} ${mobileOpen?'mobile-open':''}`}>
     {mobileOpen&&<div className="nav-shade" onClick={()=>setOpen(false)}/>}
     <aside className="sidebar">
-      <div className="brand-row"><button type="button" aria-label="吉号吧首页" onClick={()=>navigate('home')}><Brand label={adminLabel}/></button><IconButton className="close-nav" label="收起" icon={X} onClick={()=>setOpen(false)}/></div>
+      <div className="brand-row"><button type="button" aria-label="美号网首页" onClick={()=>navigate('home')}><Brand label={adminLabel}/></button><IconButton className="close-nav" label="收起" icon={X} onClick={()=>setOpen(false)}/></div>
       <nav className="sidebar-nav" aria-label="主导航">
-        {admin?groups.map(g=><div className="nav-section" key={g.title}>{g.title!=='风格空间'&&<h3>{g.title}</h3>}{g.pages.map(link)}</div>):<div className="nav-section staff-links">{visible.map(link)}</div>}
+        {admin?groups.map(g=><div className="nav-section" key={g.title}><h3>{g.title}</h3>{g.pages.map(link)}</div>):<div className="nav-section staff-links">{visible.map(link)}</div>}
       </nav>
       <div className="nav-foot">
         {admin&&link('settings')}
@@ -70,7 +70,7 @@ export function Shell({children}:{children:ReactNode}){
         <div className="breadcrumbs">
           <IconButton className="desktop-collapse" icon={PanelLeft} label={collapsed?'展开侧栏':'收起侧栏'} onClick={()=>{localStorage.setItem('jhb.nav',collapsed?'0':'1');set(!collapsed)}}/>
           {admin?<IconButton className="mobile-nav" label="打开导航" icon={Menu} onClick={()=>setOpen(true)}/>:<button className="staff-brand" onClick={()=>go('home')}><Brand/></button>}
-          <i/>{page!=='studio'&&<><span>{group}</span><ChevronRight size={14}/></>}<strong>{!admin&&page==='home'?'首页':titles[page]}</strong>
+          <i/><span>{group}</span><ChevronRight size={14}/><strong>{!admin&&page==='home'?'首页':titles[page]}</strong>
           {s.space==='demo'&&<button className="demo-badge" type="button" title="演示空间 · 切换账号或启用正式空间" onClick={()=>show({type:'loginAs'})}>演示空间</button>}
         </div>
         <div className="tools">

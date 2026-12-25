@@ -1,4 +1,15 @@
 import {upgradeStudio} from './styles.ts'
+import {upgradeProductDefaults} from './productDefaults.ts'
+import {upgradeIdeaTeam,upgradeMarketTeam} from './organization.ts'
+import {marketRunner} from './marketRunner.ts'
+import {marketAdmin,marketExclusions,visibleMarketJob} from './marketService.ts'
+import {marketBackground} from './marketResearch.ts'
+import {seedMarketExamples} from './marketDemo.ts'
+import {upgradeMarketLibrary} from './marketUpgrade.ts'
+import {ideaRunner} from './ideaRunner.ts'
+import {ideaTools} from './ideaTools.ts'
+import {ideaAdmin} from './ideaService.ts'
+import {seedIdeaExamples} from './ideaDemo.ts'
 import {validateDesign,usableImage} from './studioService.ts'
 import {poster} from './poster.ts'
 import express from 'express'
@@ -10,11 +21,13 @@ import { DATA, Store, uid, ensure, Problem, verify } from './database.ts'
 import type { Session } from './database.ts'
 import { act, getFile, snapshot } from './service.ts'
 import { localRunner } from './production.ts'
+import {registerResearch} from './researchRoutes.ts'
+import type {Generator} from './productResearch.ts'
+import {createKeyStore} from './ideaWebKeys.ts'
 import { seedDemo,createCompany,demoIdentities } from './seed.ts'
 import { can, isAdmin } from '../shared/model.ts'
 import * as v from './validation.ts'
 
-const cookie='jhb_session'
 const opts={httpOnly:true,sameSite:'strict' as const,path:'/',maxAge:7*86400000}
 function mediaExt(b:Buffer){
   if(b.subarray(0,3).toString('hex')==='ffd8ff')return 'jpg'
@@ -25,16 +38,39 @@ function mediaExt(b:Buffer){
   if(b.subarray(0,5).toString()==='%PDF-')return 'pdf'
   throw new Problem('不支持的文件格式，请选择 JPG、PNG、WebP、MP4、WebM 或 PDF')
 }
-export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.now()}={}){
+type AppOptions={
+  data?:string;dev?:boolean;delay?:number;seedTime?:number;clientDirectory?:string
+  researchGenerator?:Generator;creativeTools?:typeof ideaTools;keyFactory?:()=>ReturnType<typeof createKeyStore>
+  creativePreview?:boolean;marketPreview?:boolean
+}
+export async function createApp({
+  data=DATA,dev=false,delay=4500,seedTime=Date.now(),researchGenerator,creativeTools=ideaTools,
+  creativePreview=false,marketPreview=false,clientDirectory='dist',
+  keyFactory=()=>createKeyStore(creativePreview||marketPreview?null:undefined)
+}:AppOptions={}){
+  const cookie=marketPreview?'mh_market_preview':creativePreview?'mh_creative_preview':'jhb_session'
   const demo=new Store('demo',data),company=new Store('company',data)
   if(!demo.initialized)seedDemo(demo,seedTime)
   upgradeStudio(demo,seedTime)
   upgradeStudio(company,seedTime)
+  upgradeProductDefaults(demo,seedTime)
+  upgradeProductDefaults(company,seedTime)
+  upgradeIdeaTeam(demo,seedTime)
+  upgradeIdeaTeam(company,seedTime)
+  upgradeMarketTeam(demo,seedTime)
+  upgradeMarketTeam(company,seedTime)
+  upgradeMarketLibrary(demo,seedTime)
+  upgradeMarketLibrary(company,seedTime)
+  seedIdeaExamples(demo,seedTime)
+  seedMarketExamples(demo,seedTime)
   const app=express()
   const stop=localRunner([demo,company],delay)
+  const ideas=ideaRunner([demo,company],creativeTools,creativePreview,keyFactory)
+  const market=marketRunner([demo,company],ideas)
   app.disable('x-powered-by')
   app.disable('etag')
   app.use((req,res,next)=>{
+    if(/(?:^|\/)\.env(?:\.|\/|$)/i.test(req.path))return res.sendStatus(404)
     const host=req.get('host')||''
     if(!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host))return res.status(403).send('本地工作台仅限本机访问')
     res.set('X-Content-Type-Options','nosniff')
@@ -70,7 +106,66 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
       .filter(m=>m.enabled&&demoIdentities.some(d=>d[1]===m.account))
       .map(({name,account,photo,roles})=>({name,account,photo,roles}))}
   }
-  api.get('/health',(_,res)=>res.json({app:'jihaoba-workbench',ok:true}))
+  api.get('/health',(_,res)=>res.json({app:'jihaoba-workbench',ok:true,productL1:3,deepSeekOnly:true,creativeL1:2,marketL1:2,creativePreview,marketPreview}))
+  registerResearch(api,auth,company,ideas.keysFor,researchGenerator)
+  api.post('/ideas/connection',async(req,res,next)=>{
+    try{
+      const {db,s}=auth(req)
+      const check=()=>{
+        const current=auth(req)
+        ideaAdmin(current.s)
+        ensure(current.db===db&&current.s.key===s.key,'账号已变更。',409)
+        ensure(db.space==='company'||!company.initialized,'请在正式空间配置。',403)
+      }
+      check()
+      const input=z.discriminatedUnion('action',[z.object({action:z.literal('connect'),key:z.string().max(255)}),z.object({action:z.literal('disconnect')})]).parse(req.body)
+      if(input.action==='disconnect'){
+        ensure(ideas.temporary(db),'当前没有临时连接。',409)
+        market.disconnect(db)
+        ideas.disconnect(db)
+      }
+      else await ideas.connect(db,input.key,check)
+      res.json({web:ideas.hasWeb(db),temporary:ideas.temporary(db)})
+    }catch(e){next(e)}
+  })
+  api.post('/ideas/run',(req,res)=>{
+    const {db,s}=auth(req)
+    res.json(ideas.enqueue(db,s,req.body))
+  })
+  api.get('/ideas/tasks/:id',(req,res)=>{
+    const {db,s}=auth(req)
+    ideaAdmin(s)
+    res.json(db.need('ideaJobs',v.id.parse(req.params.id)))
+  })
+  api.post('/ideas/stop',(req,res)=>{
+    const {db,s}=auth(req)
+    ideas.cancel(db,s,v.id.parse(req.body.id))
+    res.json({ok:true})
+  })
+  api.get('/market/context',(req,res)=>{
+    const {db,s}=auth(req)
+    marketAdmin(s)
+    res.json(marketBackground(db).context)
+  })
+  api.post('/market/run',(req,res)=>{
+    const {db,s}=auth(req)
+    res.json(market.start(db,s,req.body))
+  })
+  api.post('/market/daily',(req,res)=>{
+    const {db,s}=auth(req)
+    res.json(market.configureDaily(db,s,req.body))
+  })
+  api.get('/market/tasks/:id',(req,res)=>{
+    const {db,s}=auth(req)
+    marketAdmin(s)
+    const job=db.need('marketJobs',v.id.parse(req.params.id))
+    res.json(visibleMarketJob(job,marketExclusions(db.all('marketPoints'))))
+  })
+  api.post('/market/stop',(req,res)=>{
+    const {db,s}=auth(req)
+    market.cancel(db,s,v.id.parse(req.body.id))
+    res.json({ok:true})
+  })
   api.get('/state',(req,res)=>{
     let {db,s,raw}=resolve(req)
     // Only a fresh installation without a real administrator opens the isolated demo.
@@ -117,6 +212,8 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
     const {db,s}=resolve(req)
     ensure(!s||isAdmin(s.member),'请使用管理员账号创建正式空间',403)
     const admin=createCompany(company,fields)
+    market.disconnect(demo)
+    ideas.disconnect(demo)
     if(s)db.logout(s.key)
     res.cookie(cookie,company.issue(admin),opts).json({ok:true})
   })
@@ -156,9 +253,9 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
   })
   api.post('/upload/:scope',(req,res,next)=>{
     const {s}=auth(req)
-    const scope=z.enum(['asset','material','work','studio']).parse(req.params.scope)
+    const scope=z.enum(['asset','material','work','studio','idea']).parse(req.params.scope)
     if(scope==='asset')ensure(can(s.member,'addProduct')||can(s.member,'editProduct'),'没有上传商品图片权限',403)
-    else if(scope!=='studio')ensure(isAdmin(s.member)&&s.view==='admin','无上传权限',403)
+    else if(scope!=='studio'&&scope!=='idea')ensure(isAdmin(s.member)&&s.view==='admin','无上传权限',403)
     next()
   },express.raw({type:'application/octet-stream',limit:'100mb'}),(req,res)=>{
     const {db,s}=auth(req)
@@ -167,7 +264,7 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
     ensure(Buffer.isBuffer(b)&&b.length>10,'请选择有效文件')
     const ext=mediaExt(b)
     const image=['jpg','png','webp'].includes(ext)
-    if(scope==='asset'||scope==='studio')ensure(image,'只支持 JPG、PNG 或 WebP 图片')
+    if(scope==='asset'||scope==='studio'||scope==='idea')ensure(image,'只支持 JPG、PNG 或 WebP 图片')
     if(scope==='work')ensure(ext!=='pdf','作品须为图片或视频')
     if(image)ensure(b.length<=12*1024*1024,'单张图片请控制在 12 MB 内')
     const name=uid()+'.'+ext
@@ -189,10 +286,10 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
     vite=await (await import('vite')).createServer({server:{middlewareMode:true,hmr:false},appType:'spa'})
     app.use(vite.middlewares)
   }else{
-    app.use(express.static(path.resolve('dist'),{index:'index.html',maxAge:0}))
+    app.use(express.static(path.resolve(clientDirectory),{index:'index.html',maxAge:0}))
     app.get('*',(req,res,next)=>{
       if(path.extname(req.path))return next()
-      res.sendFile(path.resolve('dist/index.html'))
+      res.sendFile(path.resolve(clientDirectory,'index.html'))
     })
   }
   app.use((err:unknown,_req:Request,res:Response,next:NextFunction)=>{
@@ -210,6 +307,6 @@ export async function createApp({data=DATA,dev=false,delay=4500,seedTime=Date.no
     console.error(err)
     res.status(500).json({error:'保存失败，请检查本机服务和磁盘空间后重试'})
   })
-  return {app,company,demo,close:()=>{stop();demo.close();company.close();void vite?.close()}}
+  return {app,company,demo,ideas,market,close:()=>{market.close();ideas.close();stop();demo.close();company.close();void vite?.close()}}
 }
 

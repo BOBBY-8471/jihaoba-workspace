@@ -5,6 +5,7 @@ import { skillFor } from './organization.ts'
 import {renderDesign} from './poster.ts'
 import {campaignCopy,shootingPlan,signature} from './campaign.ts'
 import {linkedIds} from '../shared/promotion.ts'
+import {currentIdeaProducts} from '../shared/creative.ts'
 import {buildDesign,effectiveBrief} from '../shared/studio.ts'
 import { renderLocal } from './media.ts'
 import { unlink } from 'node:fs/promises'
@@ -15,6 +16,8 @@ export function checkSources(store:Store,kind:Kind,ids:string[],allowInactive=fa
   return ids.map(id=>{
     const source=store.need('assets',id)
     ensure(source.kind===kind,'一次制作只能引用同一个库的资料')
+    ensure(kind!=='idea'||source.state!=='paused','请先在创意库采纳创意',409)
+    ensure(kind!=='idea'||currentIdeaProducts(source,key=>store.find('assets',key)),'关联商品已变化，需在创意库重新研究',409)
     ensure(allowInactive||source.state==='active','资料已暂停推广、出库或归档，请重新选择',409)
     return source
   })
@@ -95,7 +98,7 @@ export function produce(db:Store,me:Member,p:Produce,now:number){
           used.add(w.variant)
           if(format==='video')w.shooting=shootingPlan(w,{...buildDesign(sources[0],undefined,ps),title:w.title,prompt:p.brief},ps)
         }
-        w.productFacts=ps.map(({id,title,category,price,rent,rentKnown,carrier,region,description})=>({id,title,category,price,rent,rentKnown,carrier,region,description}))
+        w.productFacts=productSnapshot(ps)
         if(d){
           w.design=d;w.productIds=extra.map(a=>a.id);w.signature=key;w.brief=effectiveBrief(d,ps)
           if(format==='video')w.shooting=shootingPlan(w,d,ps)
@@ -107,6 +110,11 @@ export function produce(db:Store,me:Member,p:Produce,now:number){
     }
   }
   return batch
+}
+
+export function productSnapshot(items:Asset[]){
+  return items.filter(a=>a.kind==='product').map(({id,title,category,price,rent,rentKnown,tariffText,carrier,region,description})=>
+    ({id,title,category,price,rent,rentKnown,tariffText,carrier,region,description}))
 }
 
 export function invalidate(db:Store,a:Asset,actor:string,reason:string,now:number,changed=false){

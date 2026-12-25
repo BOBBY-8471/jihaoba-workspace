@@ -19,7 +19,7 @@ export function campaignCopy(first:Asset,d:Design,ps:Asset[],platform:string,ang
     数字寓意:'有人把 '+tail+' 拆成两组读，也有人把它读成一句祝福。你喜欢哪种读法？',
     互动挑战:'看三秒，再把屏幕遮住。你能按顺序说出这组尾号吗？',
     纪念故事:'一个特别的日期，或是一段只有你知道的回忆。你会把它留在尾号里吗？',
-    运营商精选:p?'如果你在找'+p.carrier+'的号码，可以先对照归属地，再看月度使用成本。':'',
+    运营商精选:p?.carrier?'如果你在找'+p.carrier+'的号码，可以先对照归属地，再看月度使用成本。':'请先核实运营商、套餐与办理条件。',
   }
   const intro=first.kind!=='product'?[first.title,first.description||first.topic].filter(Boolean).join('\n'):
     multi?'把几组在库号码放到一起，对照归属地、运营商和使用成本，看看哪组更合适。':

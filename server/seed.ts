@@ -2,6 +2,7 @@ import { DAY, dayKey, defaultGrants, platforms, assetLabel } from '../shared/mod
 import type { Member, Role, Format } from '../shared/model.ts'
 import { Store, uid } from './database.ts'
 import { setupTeam } from './organization.ts'
+import {enterpriseIntro} from '../shared/enterprise.ts'
 import { cases, demoAssets, demoWork } from './demoData.ts'
 
 export const demoIdentities=[
@@ -97,7 +98,7 @@ export function seedDemo(db:Store,now=Date.now()){
       }
     }
     for(const [title,category,description] of [
-      ['吉号吧 · 对外介绍','企业资料','吉号吧提供手机靓号与车牌相关咨询，帮助客户按预算、数字偏好和实际用途筛选合适的号码。'],
+      [enterpriseIntro.title,'企业资料',enterpriseIntro.description],
       ['号码展示与隐私规范','品牌资产','公开展示手机号时遮挡中间四位。不在文案中展示客户证件、联系方式和未脱敏的办理截图。'],
       ['选号咨询常见问题','业务知识','先问清预算、偏好号型和归属地，再逐项核实售价、月租、预存和合约期限。实际条件以办理时的协议为准。'],
       ['如何介绍一组容易记住的数字','文案素材','先让读者用自己的方式读一遍，再拆出重复或对称的结构，最后邀请对方说说什么样的读法最顺口。'],

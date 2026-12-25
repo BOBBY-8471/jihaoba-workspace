@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowRight, ChevronRight, CirclePlay, Clock3, Images, Plus, Upload, UserRoundCheck } from 'lucide-react'
-import { assetLabel, author, dayKey, formatName, platforms, relative } from '../shared/model'
+import { author, dayKey, formatName, platforms, relative } from '../shared/model'
 import type { Format, Work } from '../shared/model'
 import { useApp, useBusy } from './context'
 import { Button, Empty, PageTitle, Platform, SearchBox, Segmented, Select, Status, usePage } from './ui'
@@ -32,7 +32,7 @@ function WorkTile({w,personal=false}:{w:Work;personal?:boolean}){
     <div className="tile-body">
       <div className="row-between"><Platform name={w.platform}/><small>{relative(personal?w.claimedAt:w.generatedAt||w.createdAt,s.now)}</small></div>
       <button className="work-head" onClick={preview} title={w.title}>{w.title}</button>
-      <div className="work-annotation"><span>{w.angle}</span>{sources.length>0&&<span className="ellipsis">{sources.map(assetLabel).join('、')}</span>}</div>
+      <div className="work-annotation"><span>{w.angle}</span>{sources.length>0&&<span className="ellipsis">{sources.map(a=>a.title).join('、')}</span>}</div>
       <div className="row-between work-end"><small className="ellipsis">
         {w.status==='invalid'?w.reason:w.status==='failed'?'请查看失败原因':w.assignee?(owned?'我':author(s,w.assignee))+' · '+(w.status==='published'?'已发布':relative(w.claimedAt,s.now)+' 领取'):w.status==='making'?'正在准备样稿':author(s,w.creator)+(w.sample?' 发起':' 上传')}
       </small>

@@ -1,0 +1,37 @@
+.ds-config{--ds-pad:clamp(18px,3vw,32px);padding:var(--ds-pad);display:grid;gap:24px;max-width:960px}
+.ds-config-top,.ds-footer,.ds-guide h3,.ds-caption,.ds-link,.ds-example{display:flex;align-items:center;gap:10px}
+.ds-config-top{gap:14px}
+.ds-config-top h2{font-size:20px;letter-spacing:-.4px}
+.ds-config-top p,.ds-guide p,.ds-caption{font-size:13px;line-height:1.7;color:var(--body)}
+.ds-config-top p{margin-top:3px}
+.ds-icon{display:grid;place-items:center;width:46px;height:46px;background:var(--light-brand);color:var(--dark);border-radius:13px}
+.ds-fieldset{display:grid;grid-template-columns:1fr 1.15fr 1.25fr;gap:15px;padding:18px 0;border-block:1px solid var(--line)}
+.ds-fieldset>div{display:grid;gap:7px}
+.ds-fieldset small{color:var(--muted)}
+.ds-fieldset strong{font-size:14px;font-weight:550}
+.ds-guide{display:grid;gap:10px;justify-items:start}
+.ds-guide h3{font-size:15px}
+.ds-guide code{font:500 13px/1.6 ui-monospace,Consolas,monospace}
+.ds-example{background:var(--light);border:1px solid var(--line);border-radius:8px;padding:11px 15px;flex-wrap:wrap;gap:4px}
+.ds-example span{color:var(--muted);font-size:12px}
+.ds-link{font-size:13px;color:var(--dark);gap:3px}
+.ds-link:hover{text-decoration:underline}
+.ds-footer{justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:20px;gap:16px}
+.ds-caption{font-size:12px;gap:6px}
+.ds-caption svg,.ds-guide h3 svg{color:var(--brand);flex:none}
+.ds-badge{gap:9px}
+.ds-badge .btn.text{padding-inline:2px;min-height:28px;font-size:12px}
+.ds-consent{display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.65;cursor:pointer}
+.ds-consent input{margin-top:3px;flex:none;accent-color:var(--brand);height:16px;width:16px}
+@media(max-width:700px){
+  .ds-config{gap:18px}
+  .ds-fieldset{grid-template-columns:1fr;gap:13px}
+  .ds-fieldset>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .ds-config-top{gap:9px;flex-wrap:wrap}
+  .ds-config-top h2{font-size:17px}
+  .ds-config-top p{font-size:12px}
+  .ds-icon{width:36px;height:36px}
+  .ds-caption{align-items:flex-start}
+  .ds-caption svg{margin-top:3px}
+  .ds-footer>.wrap{width:100%;justify-content:flex-end}
+}

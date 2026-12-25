@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import { Check, Clapperboard, Image, Layers, Plus, Trash2 } from 'lucide-react'
-import {assetLabel, angles, deptName, formatName, kindName, kinds, platforms} from '../shared/model'
+import {angles, deptName, formatName, kindName, kinds, platforms} from '../shared/model'
 import type {Format,Kind} from '../shared/model'
 import {useApp,useBusy} from './context'
 import type {Panel} from './context'
@@ -39,7 +39,7 @@ export function Production({m}:{m:Panel}){
   return <Drawer title="发起制作" size="large" className="production-modal" busy={task.busy} onSubmit={submit}
     footer={<SubmitBar {...task} disabled={!ok} label="确认制作">{!task.error&&<span className="production-count">预计制作 <b>{picked.length?count:0}</b> 件{count>40?' · 每次最多 40 件':''}</span>}</SubmitBar>}>
     <div className="stack">
-      {plan?<div className="plan-summary"><Label tone="green">{deptName[plan.kind]}</Label><h3>{plan.title}</h3><span className="small">{s.assets.filter(a=>picked.includes(a.id)).map(assetLabel).join('、')}</span></div>:<>
+      {plan?<div className="plan-summary"><Label tone="green">{deptName[plan.kind]}</Label><h3>{plan.title}</h3><span className="small">{s.assets.filter(a=>picked.includes(a.id)).map(a=>a.title).join('、')}</span></div>:<>
         <Field label="选择来源" required>
           <Segmented items={sources} value={kind} onChange={updateKind}/>
           <SourcePicker kind={kind} selected={picked} onChange={v=>{pick(v);if(v.length<=1)setSplit(false)}}/>

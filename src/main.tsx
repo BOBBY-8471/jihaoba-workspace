@@ -16,6 +16,9 @@ import './styles/modules.css'
 import './styles/small.css'
 import './styles/libraries.css'
 import './styles/studio.css'
+import './styles/products.css'
+import './styles/ideas.css'
+import './styles/market.css'
 
 type Payload=State|SignIn
 function Root(){
@@ -75,7 +78,7 @@ function Root(){
     return()=>{window.removeEventListener('hashchange',handle);document.removeEventListener('visibilitychange',focus)}
   },[refresh,clear])
   const signed=payload&&!('login' in payload)?payload:null
-  const queued=!!signed?.works.some(w=>w.status==='making'||w.status==='editing')
+  const queued=!!signed&&(signed.works.some(w=>w.status==='making'||w.status==='editing')||signed.ideaJobs.some(j=>j.status==='queued'||j.status==='running')||signed.marketJobs?.some(j=>j.status==='running'))
   useEffect(()=>{
     if(!signed)return
     let rounds=0
@@ -95,7 +98,7 @@ function Root(){
     if(signed.view==='staff'&&(!['home','library','marketing','mine','live'].includes(page)||(page==='live'&&!can(signed.me,'live'))))page='home'
     if(signed.view==='admin'&&['library','marketing','mine'].includes(page))page='home'
   }
-  useEffect(()=>{document.title=(signed?signed.view==='staff'&&page==='home'?'员工首页':titles[page]:'登录')+' · 吉号吧 AI 数字员工工作台'},[page,signed?.view])
+  useEffect(()=>{document.title=(signed?signed.view==='staff'&&page==='home'?'员工首页':titles[page]:'登录')+' · 美号网 AI 数字员工工作台'},[page,signed?.view])
   if(!payload)return <div className="splash"><Brand/>{error?<><p>{error}</p><Button icon={RotateCw} onClick={()=>void refresh()}>重新连接</Button></>:<div className="loading-line"/>}</div>
   if(!signed)return <Login data={payload as SignIn} auth={auth}/>
   const ctx:App={state:signed,page,query:route.query,go,show,back,clear,act,refresh,auth,toast,confirm:(title,message,onConfirm,danger=false)=>show({type:'confirm',title,message,onConfirm,danger})}

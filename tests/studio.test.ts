@@ -10,7 +10,7 @@ import {createApp} from '../server/http.ts'
 import {upgradeStudio} from '../server/styles.ts'
 import {blankAsset,DAY} from '../shared/model.ts'
 import type {State,Work,Asset} from '../shared/model.ts'
-import {timeScore,promotionIndex,city,features,daysSince} from '../shared/promotion.ts'
+import {promotionHistory,promotionTone,lastLabel,city,features,daysSince} from '../shared/promotion.ts'
 import {buildDesign,recommend,emptyStyle,factConflict,matchStyle} from '../shared/studio.ts'
 import {poster} from '../server/poster.ts'
 
@@ -58,26 +58,31 @@ after(async()=>{
   app.close()
   if(path.dirname(path.resolve(folder))===path.resolve(tmpdir())&&path.basename(folder).startsWith('jhb-studio-'))rmSync(folder,{recursive:true,force:true,maxRetries:3})
 })
-test('北京时间自然日分档，21 天边界与 45% 时间权重',()=>{
-  assert.deepEqual([0,2,3,6,7,13,14,20,21,29,30,Infinity].map(timeScore),[5,5,20,20,40,40,65,65,90,90,100,100])
+test('上次推广按北京时间自然日变色，未推广独立显示，满 21 天标红',()=>{
+  assert.deepEqual([0,1,6,7,13,14,20,21,99,Infinity].map(promotionTone),
+    ['recent','recent','recent','amber','amber','orange','orange','overdue','overdue','never'])
+  assert.deepEqual([0,1,21,Infinity].map(lastLabel),['今天','昨天','21 天前','从未推广'])
   assert.equal(daysSince(Date.parse('2026-12-03T23:58:00+08:00'),Date.parse('2026-12-24T00:12:00+08:00')),21)
   assert.equal(city('广东省广州市'),'广州');assert.equal(city('广东 · 广州'),'广州')
   assert.ok(features('188****0520').includes('纪念'))
-  const a=asset('product-0'),b=asset('product-v31-0'),c={...a,id:'other-city',region:'湖南长沙'}
-  const now=Date.now(),example=work('sample-1')
-  const published={...example,sources:[a.id],status:'published',publishedAt:now-DAY} as Work
-  const results=promotionIndex([a,b,c],[published],now)
-  assert.equal(results.get(b.id)!.national,1)
-  assert.equal(results.get(c.id)!.local,0)
-  assert.equal(results.get(b.id)!.coverage,0)
-  assert.equal(results.get(a.id)!.coverage,.5)
-  assert.ok(results.get(b.id)!.score!>results.get(a.id)!.score!)
-  assert.ok(results.get(c.id)!.score!>results.get(b.id)!.score!)
-  const old=promotionIndex([a],[{...published,publishedAt:now-21*DAY}],now).get(a.id)!
-  assert.equal(old.national,0);assert.equal(old.points[0],40.5)
-  const pending=promotionIndex([a],[{...published,status:'held',publishedAt:0}],now).get(a.id)!
-  assert.equal(pending.last,0);assert.equal(pending.pending,1)
-  assert.equal(promotionIndex([{...a,state:'out'}],[],now).get(a.id)!.score,null)
+})
+test('推广时间只取最近一次有效发布，关联号码分别记录，待发布和相同尾号不重置时间',()=>{
+  const a=asset('product-0'),b=asset('product-v31-0'),c={...a,id:'same-tail',region:'湖南长沙'}
+  const now=Date.now(),base=work('sample-1')
+  const published:Work={...base,sources:[a.id],productIds:[a.id,b.id],status:'published',publishedAt:now-22*DAY}
+  const pending:Work={...published,status:'held',format:'image',publishedAt:now}
+  const works:Work[]=[{...published,sources:[a.id],productIds:[],publishedAt:now-DAY},published,
+    {...published,publishedAt:now+DAY},{...published,publishedAt:0},pending,{...pending,status:'review',format:'video'}]
+  const results=promotionHistory([a,b,c],works,now)
+  assert.deepEqual(results.get(a.id),{last:now-DAY,days:1,pending:2,images:1,videos:1})
+  assert.equal(results.get(b.id)!.last,now-22*DAY)
+  assert.equal(promotionTone(results.get(b.id)!.days),'overdue')
+  assert.equal(results.get(c.id)!.last,0)
+  assert.equal(results.get(c.id)!.pending,0)
+  assert.equal(promotionTone(results.get(c.id)!.days),'never')
+  assert.equal(promotionHistory([{...a,state:'out'}],works,now).get(a.id)!.last,now-DAY)
+  assert.equal(promotionHistory([a],[pending],now).get(a.id)!.last,0)
+  assert.equal('score' in results.get(a.id)!,false)
 })
 test('升级幂等、默认风格及差异化推荐，发布频次降低匹配指数',()=>{
   const n=db.version;upgradeStudio(db);assert.equal(n,db.version)
@@ -154,7 +159,7 @@ test('制作、重复拦截、退回重审、领取、发布、脚本与封面�
   await staff.act('claim',{id})
   await staff.act('publish',{id,updatedAt:work(id).updatedAt,url:'https://example.org/posted',channelAccount:'测试'})
   await staff.act('claim',{id},409)
-  const result=promotionIndex(db.all('assets'),db.all('works'),Date.now()).get(a.id)!
+  const result=promotionHistory(db.all('assets'),db.all('works'),Date.now()).get(a.id)!
   assert.equal(result.last,work(id).publishedAt)
   assert.equal(result.days,0)
   await admin.act('produce',payload,409)

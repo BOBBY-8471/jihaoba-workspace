@@ -1,13 +1,13 @@
 import { useMemo,useState } from 'react'
 import { ArrowDownToLine, ArrowUpFromLine, ArrowUpDown, Check, ChevronRight, Ellipsis, FilePenLine, FileText, FolderArchive, Lightbulb, ListFilter, Package, PackageOpen, Pencil, Play, Plus, Radar, RotateCcw, Search, Sparkles, SquarePen } from 'lucide-react'
-import { assetLabel, author, can, categories, deptName, fileUrl, kindName, kinds, mask, relative, sourceLabel, stamp, yuan } from '../shared/model'
+import { author, can, categories, deptName, fileUrl, kindName, kinds, relative, sourceLabel, stamp, yuan } from '../shared/model'
 import type { Asset, Kind, Plan, Work } from '../shared/model'
 import { useApp,titles } from './context'
 import type { Panel } from './context'
 import { Button, Drawer, Dropdown, Empty, Field, IconButton, Label, More, Note, PageTitle, Platform, SearchBox, SectionHead, Segmented, Select, Status, kindTone, usePage } from './ui'
-import {GroupedWorks,Score,useRecommendations} from './Recommendations'
+import {GroupedWorks,LastPromotion,useRecommendations} from './Recommendations'
 import {buildDesign,matchStyle} from '../shared/studio'
-import {linkedIds,promotionIndex,grade,features,rentLabel} from '../shared/promotion'
+import {linkedIds,promotionHistory,grade,features,rentLabel} from '../shared/promotion'
 
 function AssetState({a}:{a:Asset}){
   return <Label tone={a.state==='active'?'green':a.state==='out'?'gray':'orange'} dot>{sourceLabel(a)}</Label>
@@ -18,14 +18,14 @@ function PriceNumber({a}:{a:Asset}){
 }
 
 export function AssetMenu({asset:a}:{asset:Asset}){
-  const {state:s,show}=useApp()
+  const {state:s,show,go}=useApp()
   const own=a.creator===s.me.id||s.view==='admin'
   const edit=a.kind==='product'?can(s.me,'editProduct'):own
   const stock=a.kind==='product'?can(s.me,'stock'):own
   return <Dropdown trigger={<button className="icon-btn" type="button" aria-label={a.title+' 更多操作'}><Ellipsis size={18}/></button>}>{close=>{
     const open=(type:Panel['type'],key?:string)=>{close();show({type,id:a.id,ids:[a.id],kind:a.kind,key})}
     return <div className="menu">
-      <button onClick={()=>open('asset')}><FileText/>查看详情</button>
+      <button onClick={()=>{if(a.kind==='product'&&s.view==='admin'){close();go('product',{product:a.id})}else open('asset')}}><FileText/>查看详情</button>
       {edit&&<button onClick={()=>open('assetForm')}><Pencil/>编辑资料</button>}
       {stock&&a.state!=='active'&&<button onClick={()=>open('stock','active')}><RotateCcw/>{a.kind==='product'?a.state==='paused'?'恢复推广':'恢复入库':'恢复使用'}</button>}
       {stock&&a.state==='active'&&a.kind==='product'&&<button onClick={()=>open('stock','paused')}><FolderArchive/>暂停推广</button>}
@@ -61,7 +61,7 @@ export function AssetDetail({id,initial}:{id:string;initial?:string}){
       <Segmented style="tabs" items={[['info','基本资料'],['plans',<>营销方案 <b>{plans.length+styles.length}</b></>],['works',<>关联作品 <b>{works.length}</b></>]]} value={tab} onChange={set}/>
       {tab==='info'&&<>
         <dl className="detail-dl">
-          {product?<><dt>归属地</dt><dd>{a.region||'—'}</dd><dt>运营商</dt><dd>{a.carrier||'未填写'}</dd><dt>号码分类</dt><dd>{grade(a)==='待确认'?a.category+' · 待确认':a.category}</dd><dt>推广指数</dt><dd><Score a={a} index={promotionIndex(s.assets,s.works,s.now).get(a.id)!}/></dd></>:<><dt>适合形式</dt><dd>{a.formats.map(f=>f==='image'?'图文':'视频').join('、')}</dd></>}
+          {product?<><dt>归属地</dt><dd>{a.region||'—'}</dd><dt>运营商</dt><dd>{a.carrier||'未填写'}</dd><dt>号码分类</dt><dd>{grade(a)==='待确认'?a.category+' · 待确认':a.category}</dd><dt>上次推广时间</dt><dd><LastPromotion at={promotionHistory([a],works,s.now).get(a.id)!.last} onOpen={()=>set('works')}/></dd></>:<><dt>适合形式</dt><dd>{a.formats.map(f=>f==='image'?'图文':'视频').join('、')}</dd></>}
           {a.kind==='insight'&&<><dt>营销价值</dt><dd>{a.value}</dd><dt>研究依据</dt><dd>{a.evidence||'待补充'}</dd></>}
           <dt>{product?'套餐条件':a.kind==='idea'?'创意内容':'分析结论'}</dt><dd>{a.description||'暂未填写'}</dd>
           {!product&&<><dt>建议选题</dt><dd>{a.topic||'—'}</dd></>}

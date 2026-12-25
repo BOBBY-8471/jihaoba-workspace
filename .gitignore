@@ -6,6 +6,7 @@ backups/
 .checks/
 *.log
 .env*
+!.env.example
 .npmrc
 .local/
 *.sqlite

@@ -2,6 +2,7 @@ import {useState} from 'react'
 import { ArrowRight, Bot, Boxes, ChevronRight, Clapperboard, FilePenLine, Images, Layers, Pencil, Radio, ScanSearch, Settings2, Sparkles, UserRound } from 'lucide-react'
 import type {Agent, Skill} from '../shared/model'
 import {dayKey,deptName,relative,stamp} from '../shared/model'
+import {activeJob} from '../shared/creative'
 import {useApp,useBusy} from './context'
 import {depts,departmentIcons} from './Dashboard'
 import {Button,Drawer,Empty,Field,Label,Note,PageTitle,SearchBox,SectionHead,Segmented,Select,SubmitBar,Toggle,kindTone,usePage} from './ui'
@@ -17,11 +18,12 @@ function AgentCard({a}:{a:Agent}){
   const works=s.works.filter(w=>w.agentId===a.id)
   const today=works.filter(w=>w.generatedAt&&dayKey(w.generatedAt)===dayKey(s.now)).length
   const active=works.filter(w=>w.status==='making'||w.status==='editing').length
+  const research=a.id==='insight-planner'?s.marketJobs:a.id==='idea-planner'?s.ideaJobs:undefined
   const skills=s.skills.filter(sk=>a.skills.includes(sk.id)&&sk.enabled)
   return <button className="box agent-card" onClick={()=>show({type:'agent',id:a.id})}>
-    <div className="agent-heading"><Portrait a={a}/><div className="grow"><h3>{a.title}</h3><small>{a.output}</small></div><Label tone={a.enabled?'green':'gray'} dot>{!a.enabled?'已停用':active?'排版中':'已启用'}</Label></div>
+    <div className="agent-heading"><Portrait a={a}/><div className="grow"><h3>{a.title}</h3><small>{a.output}</small></div><Label tone={a.enabled?'green':'gray'} dot>{!a.enabled?'已停用':research?.some(activeJob)?'研究中':active?'排版中':'已启用'}</Label></div>
     <p>{a.goal}</p>
-    <div className="agent-foot"><span><Layers size={14}/>{skills.length} 项技能</span><span>{a.job==='planner'?'关联方案 '+s.plans.filter(p=>p.kind===a.kind).length:a.kind==='live'?'已排场次 '+s.schedules.filter(a=>a.type==='live').length:'今日样稿 '+today}</span><ChevronRight size={15}/></div>
+    <div className="agent-foot"><span><Layers size={14}/>{skills.length} 项技能</span><span>{research?'研究任务 '+research.length:a.job==='planner'?'关联方案 '+s.plans.filter(p=>p.kind===a.kind).length:a.kind==='live'?'已排场次 '+s.schedules.filter(a=>a.type==='live').length:'今日样稿 '+today}</span><ChevronRight size={15}/></div>
   </button>
 }
 export function Agents(){
@@ -57,14 +59,15 @@ export function Agents(){
       </button>)}
       {!skills.length&&<Empty title="暂无匹配的技能"/>}
     </div>:<div className="box padded stack"><SectionHead title="本地制作记录"><Label>{history.length} 件</Label></SectionHead><RelatedWorks works={history}/></div>}
-    <p className="small">当前为岗位配置和本地样稿记录。AI 执行环境尚未接入，岗位与平台技能的开关已用于校验制作请求。</p>
+    <p className="small">商品、创意和市场研究可在相应资料库运行。岗位和技能开关会影响新任务。</p>
   </div>
 }
 function assignedCategory(a:Agent){
   return a.job==='image'?'平台图文':a.job==='video'?'平台视频':a.kind==='product'?'商品策划':a.kind==='idea'?'创意策划':a.kind==='insight'?'市场研究':'直播运营'
 }
 export function AgentDetail({id}:{id:string}){
-  const {state:s,act,toast,show,back}=useApp(),task=useBusy()
+  const {state:s,act,toast,show,back,go}=useApp(),task=useBusy()
+  const market=id==='insight-planner'&&!!s.marketJobs
   const live=s.agents.find(a=>a.id===id)!
   const [old]=useState(live)
   const [enabled,toggle]=useState(old.enabled)
@@ -79,22 +82,35 @@ export function AgentDetail({id}:{id:string}){
   const edit=tab==='edit'
   return <Drawer size="side" title="数字员工档案" busy={task.busy} onSubmit={()=>{if(edit)void task.run(async()=>{
     await act('agent',{id,enabled,skills,instructions,updatedAt:old.updatedAt});back();toast('岗位配置已保存')
-  })}} footer={edit?<SubmitBar {...task} label="保存配置"/>:<><span className="small">AI 执行环境未接入</span><Button icon={Settings2} variant="primary" onClick={()=>view('edit')}>配置岗位</Button></>}>
+  })}} footer={edit?<SubmitBar {...task} label="保存配置"/>:<>{market?<Button icon={ScanSearch} onClick={()=>go('insight',{tab:'research'})}>发起市场研究</Button>:<span className="small">{id==='idea-planner'?'在创意库发起研究':id==='product-planner'?'在商品库发起研究':'本机岗位配置'}</span>}<Button icon={Settings2} variant="primary" onClick={()=>view('edit')}>配置岗位</Button></>}>
     <div className="stack">
-      <div className="agent-heading"><Portrait a={live} large/><div className="grow"><h2>{live.title}</h2><p className="small">{deptName[live.kind]} · {live.job==='planner'?'策划岗位':live.job==='live'?'直播岗位':'制作岗位'}</p></div><Label tone={live.enabled?'green':'gray'} dot>{live.enabled?'已启用':'已停用'}</Label></div>
+      <div className="agent-heading"><Portrait a={live} large/><div className="grow"><h2>{live.title}</h2><p className="small">{deptName[live.kind]} · {market?'研究岗位':live.job==='planner'?'策划岗位':live.job==='live'?'直播岗位':'制作岗位'}</p></div><Label tone={live.enabled?'green':'gray'} dot>{live.enabled?'已启用':'已停用'}</Label></div>
       <Segmented style="tabs" value={tab} onChange={view} items={[['about','岗位资料'],['records','工作记录'],['edit','岗位配置']]}/>
       {tab==='about'?<>
         <dl className="detail-dl"><dt>岗位职责</dt><dd>{live.goal}</dd><dt>上游来源</dt><dd>{live.input}</dd><dt>工作成果</dt><dd>{live.output}</dd><dt>岗位要求</dt><dd>{live.instructions}</dd></dl>
         <h3>已配置技能 · {live.skills.length}</h3>
         {allowed.filter(k=>live.skills.includes(k.id)).map(skill=><button key={skill.id} type="button" className="outline-row" onClick={()=>show({type:'skill',id:skill.id})}><Layers size={16}/><b className="grow">{skill.title}</b><small>{skill.enabled?'v'+skill.version:'已停用'}</small><ChevronRight size={16}/></button>)}
         <h3>岗位工具清单</h3><div className="wrap">{live.tools.map(t=><Label key={t}>{t}</Label>)}{!live.tools.length&&<span className="small">暂无关联工具</span>}</div>
-        <Note>已配置的技能和工具用于描述岗位能力。实际模型调用、运行监控和独立调试在第二阶段接入。</Note>
+        {market?<button type="button" className="outline-row" onClick={()=>go('insight',{tab:'agent'})}><Settings2 size={16}/><span className="grow">研究设置与调试窗口</span><ChevronRight size={15}/></button>:
+          <Note>{id==='idea-planner'?'创意库中可运行自主构思、完善灵感和联网研究。各模式会检查已启用的相关技能。历史作品提炼为预留能力。':'岗位和技能配置会影响对应任务。'}</Note>}
       </>:edit?<>
         <div className="row-between"><strong>启用岗位</strong><Toggle value={enabled} label="启用岗位" onChange={toggle}/></div>
         <Field label="岗位工作要求" required><textarea aria-label="岗位工作要求" required rows={5} value={instructions} maxLength={4000} onChange={e=>set(e.target.value)}/></Field>
         <h3>关联技能</h3>
         {allowed.map(k=><label key={k.id} className="check-line"><input type="checkbox" checked={skills.includes(k.id)} onChange={e=>change(e.target.checked?[...skills,k.id]:skills.filter(id=>id!==k.id))}/>{k.title}{!k.enabled&&<Label>已全局停用</Label>}</label>)}
-        <Note tone="warn">停用岗位后，对应的新制作请求会被暂停。已入库作品与既有记录不受影响。</Note>
+        <Note tone="warn">{market?'停用后无法发起新的市场研究，已入库需求和研究记录会保留。':'停用岗位后，对应的新制作请求会被暂停。已入库作品与既有记录不受影响。'}</Note>
+      </>:market?<>
+        <SectionHead title={'市场研究 · '+s.marketJobs.length+' 次'}><Button variant="text" onClick={()=>go('insight',{tab:'records'})}>全部记录</Button></SectionHead>
+        {!s.marketJobs.length&&<small>暂无研究任务。</small>}
+        {s.marketJobs.slice(0,15).map(j=><button type="button" className="outline-row" key={j.id} onClick={()=>show({type:'marketTask',id:j.id})}>
+          <span className="grow"><b>{j.title}</b><small className="mk-block">{stamp(j.createdAt)} · {j.step} · 新增 {j.created} · 合并 {j.merged}</small></span><ChevronRight size={15}/>
+        </button>)}
+      </>:id==='idea-planner'?<>
+        <h3>创意研究 · {s.ideaJobs.length} 次</h3>
+        {!s.ideaJobs.length&&<small>暂无研究任务。</small>}
+        {s.ideaJobs.slice(0,15).map(j=><button type="button" className="outline-row" key={j.id} onClick={()=>show({type:'ideaTask',id:j.id})}><span className="grow">{j.request.mode} · {j.step}</span><small>{stamp(j.createdAt)}</small><ChevronRight size={15}/></button>)}
+        <h3>定时研究 · {s.ideaSchedules.length} 个</h3>
+        {s.ideaSchedules.map(p=><button type="button" className="outline-row" key={p.id} onClick={()=>show({type:'ideaSchedule',id:p.id})}>{p.title}</button>)}
       </>:<>
         <div className="summary-line"><div><b>{today.length}</b><small>今日样稿</small></div><div><b>{active.length}</b><small>制作中</small></div><div><b>{works.filter(w=>w.status==='failed').length}</b><small>制作失败</small></div></div>
         <p className="small">最近完成样稿　{last?stamp(last):'暂无记录'}</p>
@@ -123,6 +139,6 @@ export function SkillDetail({id}:{id:string}){
     {!people.length&&<span className="small">暂无配置此技能的岗位</span>}
     <h3>历史版本</h3>
     {versions.length?versions.map(e=><div className="version" key={e.id}><small>{stamp(e.at)}</small><p className="prose">{e.detail}</p></div>):<p className="small">初始版本，暂无变更</p>}
-    <Note>这里维护技能说明和可用状态。模型执行与实际工具调用尚未接入。</Note>
+    <Note>{skill.title==='历史作品提炼'?'历史作品提炼仅作预留。':'可在这里维护技能说明和可用状态。商品、创意和市场研究会在启动时读取相关技能。'}</Note>
   </div></Drawer>
 }

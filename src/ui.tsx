@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, ButtonHTMLAttributes, FormEvent } from 'react'
 import { X, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Check, FileText, ImagePlus, Inbox, Search, LoaderCircle, UploadCloud, Info } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -49,11 +49,26 @@ export function SearchBox({value,onChange,placeholder='搜索',className='',auto
 export function Select<T extends string>({value,onChange,options,aria,className='',disabled=false}:{value:T;onChange:(v:T)=>void;options:readonly (T|readonly [T,string])[];aria?:string;className?:string;disabled?:boolean}){
   return <div className={'select '+className}><select aria-label={aria} value={value} onChange={e=>onChange(e.target.value as T)} disabled={disabled}>{options.map(i=>typeof i==='string'?<option key={i} value={i}>{i}</option>:<option key={i[0]} value={i[0]}>{i[1]}</option>)}</select><ChevronDown size={14}/></div>
 }
-export function Dropdown({trigger,children,align='right',className=''}:{trigger:ReactNode;children:(close:()=>void)=>ReactNode;align?:'right'|'left';className?:string}){
+export function Dropdown({trigger,children,align='right',className='',fitViewport=false}:{trigger:ReactNode;children:(close:()=>void)=>ReactNode;align?:'right'|'left';className?:string;fitViewport?:boolean}){
   const [open,setOpen]=useState(false)
-  const ref=useRef<HTMLDivElement>(null)
+  const ref=useRef<HTMLDivElement>(null),popup=useRef<HTMLDivElement>(null)
   useOutside(ref,()=>setOpen(false),open)
-  return <div ref={ref} className={'drop '+className}><div onClick={()=>setOpen(!open)}>{trigger}</div>{open&&<div className={'floating '+align}>{children(()=>setOpen(false))}</div>}</div>
+  useLayoutEffect(()=>{
+    const anchor=ref.current,menu=popup.current
+    if(!fitViewport||!open||!anchor||!menu)return
+    const position=()=>{
+      const rect=anchor.getBoundingClientRect(),gap=8
+      const x=align==='left'?rect.left:rect.right-menu.offsetWidth
+      const y=rect.bottom+gap+menu.offsetHeight<=innerHeight-gap?rect.bottom+gap:rect.top-gap-menu.offsetHeight
+      menu.style.left=Math.max(gap,Math.min(x,document.documentElement.clientWidth-menu.offsetWidth-gap))+'px'
+      menu.style.top=Math.max(gap,Math.min(y,innerHeight-menu.offsetHeight-gap))+'px'
+    }
+    position()
+    window.addEventListener('scroll',position,true)
+    window.addEventListener('resize',position)
+    return ()=>{window.removeEventListener('scroll',position,true);window.removeEventListener('resize',position)}
+  },[fitViewport,open,align])
+  return <div ref={ref} className={'drop '+className}><div onClick={()=>setOpen(!open)}>{trigger}</div>{open&&<div ref={popup} className={'floating '+(fitViewport?'in-view':align)}>{children(()=>setOpen(false))}</div>}</div>
 }
 export function Field({label,required,children,hint,wide}:{label:string;required?:boolean;children:ReactNode;hint?:ReactNode;wide?:boolean}){
   return <div className={'field'+(wide?' wide':'')}><div className="field-label">{label}{required&&<b> *</b>}</div>{children}{hint&&<small>{hint}</small>}</div>
@@ -77,9 +92,10 @@ export function Pagination({total,page,size,onChange}:{total:number;page:number;
   const start=Math.max(1,Math.min(count-4,page-2))
   return <div className="pagination"><span>共 {total} 条</span>{count>1&&<div><button aria-label="上一页" disabled={page<=1} onClick={()=>onChange(page-1)}><ChevronLeft size={16}/></button>{Array.from({length:Math.min(5,count)},(_,i)=>start+i).map(k=><button key={k} onClick={()=>onChange(k)} className={k===page?'current':''}>{k}</button>)}<button aria-label="下一页" disabled={page>=count} onClick={()=>onChange(page+1)}><ChevronRight size={16}/></button></div>}</div>
 }
-export function usePage<T>(list:T[],size=12,watch=''){
-  const [p,set]=useState(1)
-  useEffect(()=>{set(1)},[watch])
+export function usePage<T>(list:T[],size=12,watch='',initialPage=1){
+  const [p,set]=useState(initialPage)
+  const previous=useRef(watch)
+  useEffect(()=>{if(previous.current!==watch){previous.current=watch;set(1)}},[watch])
   const page=Math.max(1,Math.min(p,Math.ceil(list.length/size)))
   return {rows:list.slice((page-1)*size,page*size),page,pager:<Pagination total={list.length} page={page} size={size} onChange={n=>{set(n);window.scrollTo({top:0,behavior:'instant'})}}/>}
 }
@@ -114,7 +130,7 @@ export function Confirmation({m}:{m:Panel}){
   const task=useBusy(),{back}=useApp()
   return <Drawer title={m.title} size="small" busy={task.busy} onSubmit={()=>task.run(async()=>{await m.onConfirm?.();back()})} footer={<SubmitBar {...task} label={m.key||'确认'} danger={m.danger}/>}><p className="prose">{m.message}</p></Drawer>
 }
-export function Upload({kind='image',scope,value,onChange,title,filename}:{kind?:'image'|'video'|'any';scope:'work'|'asset'|'material'|'studio';value:string;onChange:(key:string,name:string)=>void;title?:string;filename?:string}){
+export function Upload({kind='image',scope,value,onChange,title,filename}:{kind?:'image'|'video'|'any';scope:'work'|'asset'|'material'|'studio'|'idea';value:string;onChange:(key:string,name:string)=>void;title?:string;filename?:string}){
   const input=useRef<HTMLInputElement>(null)
   const {run,error,busy}=useBusy()
   const accept=kind==='image'?'.jpg,.jpeg,.png,.webp':kind==='video'?'.mp4,.webm':'.png,.jpg,.jpeg,.webp,.mp4,.webm,.pdf'

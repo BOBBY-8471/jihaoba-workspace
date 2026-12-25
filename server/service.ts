@@ -1,20 +1,36 @@
 import {studioActions,studioAct,validateDesign} from './studioService.ts'
+import {ideaActions,ideaAction} from './ideaService.ts'
+import {marketActions,marketAction,marketConfig,marketExclusions,visibleMarketJob,visibleMarketPoint} from './marketService.ts'
+import {customerIssue,policyMessages} from '../shared/customerPolicy.ts'
 import {linkedIds} from '../shared/promotion.ts'
 import {factConflict} from '../shared/studio.ts'
 import { z } from 'zod'
-import { blankAsset, can, isAdmin, kindName, assetLabel, sourceLabel, defaultGrants } from '../shared/model.ts'
+import { blankAsset, can, canReadNumber, isAdmin, kindName, assetLabel, mask, sourceLabel, defaultGrants } from '../shared/model.ts'
+import {catalog} from '../shared/catalog.ts'
+import {stillCurrent} from '../shared/research.ts'
 import type { Asset, Grant, State, Work, Base, Material, Plan, Schedule } from '../shared/model.ts'
 import { Store, uid, ensure, Problem } from './database.ts'
 import type { Session } from './database.ts'
 import * as v from './validation.ts'
-import { checkPlan,checkPlatform,checkSources,checkTeam,produce,invalidate } from './production.ts'
+import { checkPlan,checkPlatform,checkSources,checkTeam,produce,invalidate,productSnapshot } from './production.ts'
 
 export function snapshot(db:Store,s:Session,companyExists:boolean):State{
   const full=s.view==='admin'&&isAdmin(s.member)
+  const numbers=canReadNumber(s.member)
+  const hide=(v:string)=>v.replace(/1\d{10}/g,mask)
+  const assets=db.all('assets').map(a=>numbers||a.kind!=='product'?a:{
+    ...a,title:mask(a.title),origin:undefined,description:hide(a.description),tariffText:a.tariffText&&hide(a.tariffText)
+  })
   const members=db.members()
+  const points=db.all('marketPoints')
+  const blocked=marketExclusions(points)
+  const jobs=full?db.db.prepare("SELECT json_remove(payload,'$.trace') AS summary FROM objects WHERE collection='marketJobs' ORDER BY rowid DESC")
+    .all().map(row=>visibleMarketJob(JSON.parse(String(row.summary)),blocked)):[]
   const restricted=new Set(full?[]:db.all('materials').map(m=>m.file).filter(Boolean))
   const works=db.all('works').map(w=>{
     if(full)return w
+    // Do not send the unmasked inventory snapshot with a masked post.
+    if(!numbers&&w.productFacts)w.productFacts=w.productFacts.map(p=>({...p,title:mask(p.title),description:hide(p.description),tariffText:p.tariffText&&hide(p.tariffText)}))
     const mine=w.assignee===s.member.id
     const visible=mine?w:{...w,feedback:null,channelAccount:'',url:'',brief:'',revision:''}
     const canSee=mine||w.creator===s.member.id
@@ -27,10 +43,19 @@ export function snapshot(db:Store,s:Session,companyExists:boolean):State{
     people:members.map(({id,name,photo})=>({id,name,photo})),members:full?members:[],
     styles:db.all('styles').filter(i=>full||i.status==='enabled'&&i.type!=='prompt'&&!i.originalId&&![i.file,...i.images].some(key=>restricted.has(key))).map(i=>({...i,favorites:i.favorites.filter(id=>id===s.member.id)})),
     recommendations:db.all('recommendations'),drafts:db.all('drafts').filter(d=>d.creator===s.member.id),
-    works,assets:db.all('assets'),plans:db.all('plans'),materials:full?db.all('materials'):[],
+    works,assets:full?assets:assets.filter(a=>a.kind!=='idea'||a.state!=='paused').map(a=>!a.creative?a:{...a,creative:{...a.creative,feedback:[]}}),plans:db.all('plans'),materials:full?db.all('materials'):[],
+    ideaConfig:db.all('ideaConfig'),ideaSchedules:full?db.all('ideaSchedules'):[],
+    marketConfig:[marketConfig(db)],marketSchedules:full?db.all('marketSchedules'):[],
+    marketPoints:points.filter(p=>!blocked.ids.has(p.id)&&(full||!p.ignored&&!p.archived)).map(p=>visibleMarketPoint(p,s.member.id,full)),
+    marketJobs:jobs,
+    ideaJobs:full?db.db.prepare("SELECT json_remove(payload,'$.trace') AS summary FROM objects WHERE collection='ideaJobs' ORDER BY rowid DESC").all().map(row=>JSON.parse(String(row.summary))):[],
+    knowledge:full?db.all('knowledge'):[],studies:full?db.all('studies'):[],
     agents:full?db.all('agents'):[],skills:full?db.all('skills'):[],
     schedules:db.all('schedules').filter(r=>full||(r.type==='live'&&can(s.member,'live')&&r.hostId===s.member.id)),
-    events:db.events(full?undefined:s.member.id),notices:db.notices(s.member.id)}
+    events:db.events(full?undefined:s.member.id).map(e=>blocked.ids.has(e.target)||/需求|市场研究/.test(e.action)&&(blocked.titles.has(e.label)||customerIssue(e.label+'。'+e.detail))
+      ?{...e,label:'已拦截的市场线索',detail:''}:numbers?e:{...e,label:hide(e.label),detail:hide(e.detail)}),
+    notices:db.notices(s.member.id).map(n=>n.title.startsWith('市场需求部')&&(customerIssue(n.content)||[...blocked.titles].some(t=>n.content.includes(t)))
+      ?{...n,content:'部分历史内容已拦截，请查看研究记录。'}:n)}
 }
 
 export function getFile(db:Store,key:string){
@@ -59,12 +84,49 @@ export function act(db:Store,s:Session,action:string,data:unknown){
     }
     db.put('assets',a)
   }
+  const changedProduct=(old:Asset,a:Asset)=>{
+    const changed=(['title','region','carrier','category','price','rent','description','tariffText'] as const)
+      .some(k=>(old[k]??'')!==(a[k]??''))||(old.rentKnown===false)!==(a.rentKnown===false)
+    if(!changed)return 0
+    db.remove('recommendations',a.id)
+    return invalidate(db,a,user,'商品资料发生变化',now,true)
+  }
   if(studioActions.has(action))return studioAct(db,s,action,data,now)
+  if(ideaActions.has(action))return ideaAction(db,s,action,data,now)
+  if(marketActions.has(action))return marketAction(db,s,action,data,now)
   switch(action){
+    case 'knowledge':{
+      requireAdmin()
+      const {updatedAt,...knowledge}=z.object({updatedAt:z.number(),brand:v.required(48),business:v.required(600),customers:v.required(600),principles:v.required(600)}).parse(data)
+      const issue=customerIssue('',knowledge.customers)
+      if(issue)ensure(false,policyMessages[issue]+' 供货合作请填写在「企业定位与经营策略」。')
+      const old=db.find('knowledge','research')
+      ensure((old?.updatedAt||0)===updatedAt,'企业知识已更新，请重新打开',409)
+      db.put('knowledge',{...knowledge,...base(old),id:'research'})
+      db.log(user,'更新研究知识','research',knowledge.brand)
+      return {id:'research'}
+    }
+    case 'togglePoint':{
+      requireAdmin()
+      const p=z.object({id:v.id,updatedAt:z.number(),pointId:v.id,disabled:z.boolean()}).parse(data)
+      const record=db.need('studies',p.id)
+      fresh(record,p.updatedAt)
+      const assets=db.all('assets')
+      const skill=db.all('skills').find(k=>k.title==='商品研究'&&k.category==='商品策划')
+      ensure(stillCurrent(record,new Map(assets.map(a=>[a.id,a])),catalog(assets),db.find('knowledge','research')?.updatedAt||0,skill?.version||0),
+        '该营销点的依据已变化，请重新研究。',409)
+      const point=record.points.find(k=>k.id===p.pointId)
+      ensure(point,'营销点不存在',404)
+      point.disabled=p.disabled
+      db.put('studies',{...record,...base(record)})
+      db.log(user,p.disabled?'停用营销点':'启用营销点',record.id,point.title)
+      return {id:record.id}
+    }
     case 'asset':{
       const {id,fields,updatedAt}=v.assetForm.parse(data)
       const old=id?db.need('assets',id):undefined
       if(old){fresh(old,updatedAt);ensure(old.kind===fields.kind,'资料类型不允许修改')}
+      ensure(!old?.creative,'请在创意库编辑这条创意',409)
       if(fields.kind==='product'){
         grant(old?'editProduct':'addProduct')
         assertFile(fields.photo,'asset',old?.photo)
@@ -75,13 +137,7 @@ export function act(db:Store,s:Session,action:string,data:unknown){
       ensure((old?.state||'active')===fields.state,'请单独操作库存状态')
       const a={...fields,...base(old)}
       saveAsset(a)
-      const productChanged=old&&a.kind==='product'&&(
-        (['title','region','carrier','category','price','rent','description'] as const).some(k=>old[k]!==a[k])||
-        (old.rentKnown===false)!==(a.rentKnown===false))
-      if(productChanged){
-        db.remove('recommendations',a.id)
-        invalidate(db,a,user,'商品资料发生变化',now,true)
-      }
+      if(old&&a.kind==='product')changedProduct(old,a)
       db.log(user,old?'编辑'+kindName[a.kind]:'添加'+kindName[a.kind],a.id,assetLabel(a))
       return {id:a.id}
     }
@@ -96,12 +152,47 @@ export function act(db:Store,s:Session,action:string,data:unknown){
       }
       return {count:rows.length}
     }
+    case 'syncProducts':{
+      grant('addProduct')
+      const {rows}=z.object({rows:z.array(z.object({
+        id:v.id.optional(),updatedAt:z.number().optional(),asset:v.assetFields
+      })).min(1).max(500)}).parse(data)
+      const seen=new Set<string>()
+      let added=0,updated=0,affected=0
+      for(const {id,updatedAt,asset:row} of rows){
+        ensure(row.kind==='product'&&row.state==='active'&&!row.photo&&/^1\d{2}(?:\d{4}|\*{4})\d{4}$/.test(row.title),'仅支持手机号码资料')
+        ensure(!seen.has(row.title),'同一批次中有重复号码',409)
+        seen.add(row.title)
+        if(id){
+          grant('editProduct')
+          const old=db.need('assets',id)
+          fresh(old,updatedAt)
+          ensure(old.kind==='product'&&row.title===old.title&&!row.title.includes('*'),'请按原完整号码更新商品',409)
+          // Do not reset stock, artwork, notes or operator on a sparse supplier update.
+          const a:Asset={...old,...base(old),region:row.region,regionPending:row.regionPending,
+            carrier:row.carrier||old.carrier,carrierPending:!(row.carrier||old.carrier),
+            price:row.price,category:row.category,description:row.description||old.description,
+            origin:row.origin??old.origin,rent:row.rent,tariffText:row.tariffText,rentKnown:row.rentKnown}
+          saveAsset(a)
+          affected+=changedProduct(old,a)
+          db.log(user,'更新商品',a.id,assetLabel(a),old.price===a.price?'批量更新资料':'标价调整 '+old.price/100+' → '+a.price/100+' 元')
+          updated++
+        }else{
+          const a:Asset={...row,...base()}
+          saveAsset(a)
+          db.log(user,'导入商品',a.id,assetLabel(a))
+          added++
+        }
+      }
+      return {count:rows.length,added,updated,affected}
+    }
     case 'stock':{
       const {ids,state}=z.object({ids:v.unique(v.id,500),state:z.enum(['active','paused','out'])}).parse(data)
       const rows=ids.map(x=>db.need('assets',x))
       ensure(rows.length&&rows.every(r=>r.kind===rows[0].kind),'请选择同一库的资料')
       let affected=0
       for(const a of rows){
+        ensure(!a.creative,'请在创意库中管理创意状态',409)
         if(a.kind==='product')grant('stock')
         else ensure((full||a.creator===user)&&state!=='paused','没有归档权限',403)
         ensure(a.state!==state,'部分资料状态已改变，请刷新后重试',409)
@@ -320,6 +411,7 @@ export function act(db:Store,s:Session,action:string,data:unknown){
           ensure(linkedIds(w).every(k=>db.need('assets',k).state!=='out'),'关联商品已出库或资料已归档',409)
           if(p.url)ensure(!db.all('works').some(other=>other.status==='published'&&other.url&&other.url.trim()===p.url),'该作品链接已登记发布，请勿重复提交',409)
           w.status='published';w.publishedAt=now;w.publishedBy=user;w.url=p.url;w.channelAccount=p.channelAccount
+          w.productFacts??=productSnapshot(linkedIds(w).map(k=>db.need('assets',k)))
           event='发布'
         }else if(action==='copyedit'){
           const f=z.object(v.workText).parse(data)

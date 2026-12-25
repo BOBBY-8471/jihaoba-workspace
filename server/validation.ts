@@ -18,11 +18,14 @@ const expense=z.number().int().nonnegative().max(99999999999)
 export const assetFields=z.object({
   title:required(100),kind,category:required(32),description:str(4000),state:z.enum(['active','paused','out']),
   price:expense,rent:expense,rentKnown:z.boolean().optional(),region:str(40),carrier:str(24).transform(normalizeCarrier),photo:file,
+  carrierPending:z.boolean().optional(),regionPending:z.boolean().optional(),tariffText:str(160).optional(),
+  origin:z.object({file:required(255),sheet:required(80),row:z.number().int().positive(),category:required(32),cachedRegion:z.boolean()}).optional(),
   formats:z.array(format).min(1).max(2),source:str(500),value,topic:str(240),evidence:str(2000)
 }).superRefine((a,ctx)=>{
   if(a.kind==='product'){
     if(!categories.product.includes(a.category))ctx.addIssue({code:'custom',message:'请选择企业提供的号码分类（4A～8A 或个性号码）'})
-    if(!carriers.includes(a.carrier))ctx.addIssue({code:'custom',message:'请选择真实运营商'})
+    if(a.carrier?!carriers.includes(a.carrier)||a.carrierPending:!a.carrierPending)ctx.addIssue({code:'custom',message:'请选择真实运营商或标记待核实'})
+    if(a.tariffText&&(a.rentKnown!==false||a.rent!==0))ctx.addIssue({code:'custom',message:'文字套餐不能同时填入月租金额'})
     if(!a.region)ctx.addIssue({code:'custom',message:'请填写商品归属地'})
   }
   if(a.kind==='product'&&!/^(?:1[0-9]{2}(?:[0-9]{4}|\*{4})[0-9]{4}|[\u4e00-\u9fa5][a-zA-Z][·\- ]?[a-zA-Z0-9*]{5,6})$/.test(a.title)){

@@ -49,15 +49,23 @@ export function MaterialModal({m}:{m:Panel}){
   </div></Drawer>
 }
 export function Schedules(){
-  const {state:s,page,show}=useApp()
+  const {state:s,page,show,go}=useApp()
   const live=page==='live',admin=s.view==='admin'
   const items=s.schedules.filter(r=>r.type===page).sort((a,b)=>a.at.localeCompare(b.at))
   const Icon=live?Radio:Workflow
   return <div className="page-stack">
-    <PageTitle title={live?'直播中心':'自动化中心'} description={live?admin?'维护直播场次，安排主播与直播资料。':'查看分配给你的场次与直播资料。':'保存生产计划草案，供后续接入自动化执行。'}>
+    <PageTitle title={live?'直播中心':'自动化中心'} description={live?admin?'维护直播场次，安排主播与直播资料。':'查看分配给你的场次与直播资料。':'管理各部门的定时研究，保存生产计划草案。'}>
       {admin&&<Button icon={live?CalendarPlus:Plus} variant="primary" onClick={()=>show({type:'scheduleForm',key:page})}>{live?'新建场次':'新建草案'}</Button>}
     </PageTitle>
-    <Note>{live?'这里可以手动安排场次和整理直播资料。开播前自动准备、实时辅助与直播复盘将在第五阶段接入。':'本阶段只保存草案，不会启动定时任务、调用模型或自动补充库存。'}</Note>
+    {!live&&admin&&<button className="box padded row-between wrap" onClick={()=>go('idea',{tab:'schedules'})}>
+      <span className="inline"><Workflow size={18}/><strong>创意部定时研究</strong><small>{s.ideaSchedules.filter(p=>p.enabled).length} 个计划已启用</small></span>
+      <span className="link">管理定时研究 <ChevronRight size={16}/></span>
+    </button>}
+    {!live&&admin&&<button className="box padded row-between wrap" onClick={()=>go('insight',{tab:'daily'})}>
+      <span className="inline"><CalendarClock size={18}/><strong>市场需求部定时研究</strong><small>{s.marketSchedules?.[0]?.enabled?'每天 '+s.marketSchedules[0].time:'未启用'}</small></span>
+      <span className="link">查看每日线索 <ChevronRight size={16}/></span>
+    </button>}
+    <Note>{live?'这里可以手动安排场次和整理直播资料。开播前自动准备、实时辅助与直播复盘将在第五阶段接入。':'下方的生产计划均为草案。创意部和市场需求部的定时研究独立运行。'}</Note>
     <div className="item-grid">{items.map(item=><button className="box schedule-card" key={item.id} onClick={()=>show({type:'schedule',id:item.id})}>
       <div className="row-between"><Platform name={item.platform}/><Label tone={live?'orange':'gray'}>{live?Date.parse(item.at+'+08:00')+item.duration*60000<s.now?'已过期':'已排期':'草案'}</Label></div>
       <h2>{item.title}</h2><div className="inline"><Clock3 size={15}/>{live?item.at.replace('T',' ')+' · '+item.duration+' 分钟':'每日 '+item.at}</div>

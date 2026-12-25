@@ -1,6 +1,6 @@
 import {useEffect, useState} from 'react'
 import { ChevronLeft, ChevronRight, Clock3, Copy, Download, Ellipsis, FileText, Images, LoaderCircle, MessageSquareText, Pencil, Play, RefreshCw, RotateCcw, Send, Trash2, X } from 'lucide-react'
-import { assetLabel, author, fileUrl, formatName, kindName, stamp } from '../shared/model'
+import { author, fileUrl, formatName, kindName, stamp } from '../shared/model'
 import type {Work, Feedback} from '../shared/model'
 import { useApp,useBusy } from './context'
 import type {Panel} from './context'
@@ -94,7 +94,7 @@ export function WorkDetail({id}:{id:string}){
           <dt>发起人</dt><dd>{author(s,w.creator)} · {stamp(w.createdAt)}</dd>
           {!!w.generatedAt&&<><dt>入库时间</dt><dd>{stamp(w.generatedAt)}</dd></>}
           <dt>营销类型</dt><dd>{w.angle}</dd>
-          {!!associated.length&&<><dt>关联{kindName[w.kind]}</dt><dd className="detail-links">{associated.map(a=><button key={a.id} className="link" onClick={()=>show({type:'asset',id:a.id})}>{assetLabel(a)}</button>)}</dd></>}
+          {!!associated.length&&<><dt>关联{kindName[w.kind]}</dt><dd className="detail-links">{associated.map(a=><button key={a.id} className="link" onClick={()=>show({type:'asset',id:a.id})}>{a.title}</button>)}</dd></>}
           {plan&&<><dt>营销方案</dt><dd><button className="link" onClick={()=>show({type:'plan',id:plan.id})}>{plan.title}</button></dd></>}
           {agent&&<><dt>对应岗位</dt><dd><button className="link" onClick={()=>show({type:'agent',id:agent.id})}>{agent.title}</button></dd></>}
           {w.brief&&!w.design&&<><dt>制作要求</dt><dd>{w.brief}</dd></>}

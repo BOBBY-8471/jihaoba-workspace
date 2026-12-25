@@ -50,6 +50,7 @@ export function emptyStyle():Omit<StyleItem,keyof Base|'favorites'>{
     elements:[],matches:[],layouts:[1],palette:'',prompt:'',status:'enabled',ratio:'3:4'}
 }
 export const styleCompatible=(item:StyleItem,products:Asset[])=>!item.carrier||!!products.length&&products.every(a=>normalizeCarrier(a.carrier)===item.carrier)
+export const multipleCarriers=(products:Asset[])=>new Set(products.map(a=>a.carrier).filter(Boolean)).size>1
 export function chooseCity(d:Design,product?:Asset) {
   return d.regionMode==='不限制地域'?'':d.regionMode==='手动选择城市'?city(d.region):city(product?.region||'')
 }
@@ -89,7 +90,7 @@ export function buildDesign(a?:Asset,style?:StyleItem,ps:Asset[]=[]):Design{
     region:style?.region||city(p?.region||''),scene:style?.scene||'',brandMode:multiple?'对比展示':p?.carrier?style?.carrier?'品牌配色':'运营商标签':'不展示',
     emphasis:'标准',logo:'',number:multiple?'多号码展示':p?'尾号突出':'脱敏号码',
     fields:p?['手机号码','归属地','主标题','运营商','号码等级',...(multiple||style?.subject==='价格'||style?.carrier?['套餐资费','靓号价格']:[])]:['主标题','副标题'],
-    effect:'重点高亮',layout:multiple?(ps.length===2?10:new Set(ps.map(x=>x.carrier)).size>1?17:11):style?.layouts[0]||1,palette:style?.palette||'',
+    effect:'重点高亮',layout:multiple?(ps.length===2?10:multipleCarriers(ps)?17:11):style?.layouts[0]||1,palette:style?.palette||'',
     refs:style?[main,...style.images].slice(0,6).map((file,i)=>({file,role:i?'整体风格':'背景'})):[],
     prompt:style?.prompt||'',original:'',mode:'补充模式',negative:'',method:'已有素材合成',ratio:style?.ratio||'3:4',quantity:1,
     use:'封面',lettering:'模板排版',title:marketingTitle(a,style,ps),subtitle:a&&a.kind!=='product'?a.title:'',background:main,variant:0

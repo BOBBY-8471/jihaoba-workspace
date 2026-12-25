@@ -9,7 +9,7 @@
 .carriers button:hover,.quick-filters button:hover{background:var(--light)}
 .carriers button[aria-pressed=true]{color:var(--dark);background:#ebf8f4;border-color:#b5e5d7;font-weight:600}
 .carrier-chip{display:inline-flex;align-items:center;gap:6px;font-weight:550;white-space:nowrap}
-.carrier-chip i,.promo-score i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex-shrink:0}
+.carrier-chip i{width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;flex-shrink:0}
 .carriers .carrier-chip{font-weight:450}
 .carriers .carrier-chip i{height:7px;width:7px}
 .quick-filters{padding:0 22px;gap:24px;border-top:1px solid var(--line);overflow:auto;flex-wrap:nowrap;scrollbar-width:thin}
@@ -22,7 +22,7 @@
 .range-filters input{max-width:120px}
 .mobile-sort,.v-row>span>i,.v-row>strong>i,.v-plans i{display:none}
 .v-products .selection-bar .primary{color:white!important}
-.v-row{display:grid;grid-template-columns:18px minmax(146px,1.6fr) .8fr .82fr .68fr .78fr 1fr 1.17fr .95fr .99fr 74px;gap:8px;align-items:center;min-height:63px;padding:0 21px;font-size:13px;border-top:1px solid #edf0f3}
+.v-row{display:grid;grid-template-columns:18px minmax(154px,1.7fr) .87fr .88fr .7fr .85fr minmax(90px,1fr) minmax(112px,1.2fr) .85fr 74px;gap:8px;align-items:center;min-height:63px;padding:0 21px;font-size:13px;border-top:1px solid #edf0f3}
 .v-row>*{min-width:0}
 .v-header{color:#657182;background:#f8f9fb;min-height:43px;font-weight:500;font-size:12px}
 .v-header .sort{color:inherit;font-weight:inherit;white-space:nowrap;gap:4px}
@@ -36,20 +36,24 @@
 .v-title strong{font-size:14.5px;letter-spacing:.25px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .v-title strong b{color:#088c6c;font-weight:670}
 .v-title small{display:none;color:#687686}
-.v-price,.v-rent,.v-index,.v-recent{white-space:nowrap;font-variant-numeric:tabular-nums}
+.v-price,.v-rent,.v-recent{white-space:nowrap;font-variant-numeric:tabular-nums}
 .v-plans{text-align:left}.v-options{gap:8px;justify-content:flex-end}
 .v-options .btn.text{padding:0;font-size:13px}
-.v-recent{font-size:12.5px;color:var(--body)}
-.promo-score{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
-.promo-score:hover{text-decoration:underline}
-.promo-score span{font-size:11px;font-weight:450}
-.v-index .promo-score span{display:none}
-.score-head{display:flex;justify-content:space-between;align-items:center;padding:16px;background:var(--light);border-radius:12px;gap:12px}
-.score-head b{font-size:28px}
-.factor{display:grid;gap:6px;font-size:13px}
-.factor .row-between span,.factor p{font-size:12px;color:var(--body)}
-.factor>div:nth-child(2){height:5px;background:#edf2f4;border-radius:5px;overflow:hidden}
-.factor>div i{background:#10b68c;height:100%;display:block}
+.v-recent,.l1-latest{display:inline-flex;align-items:center;gap:5px;min-width:0}
+.last-promo{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;line-height:1.5;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.last-promo>span{display:inline-flex;align-items:center;gap:5px;font-weight:550;padding:2px 7px;border-radius:5px;background:var(--age-bg);color:var(--age-text)}
+.last-promo>span:before{content:'';background:currentColor;width:5px;height:5px;border-radius:50%;flex:none}
+.last-promo time{display:block;color:#657286;font-size:11.5px;line-height:1.5}
+button.last-promo:hover time{text-decoration:underline}
+.promo-legend{display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;padding:12px 21px;color:#657286;font-size:12px;border-top:1px solid var(--line)}
+.promo-legend .last-promo>span{padding:0;background:none;font-weight:450;color:var(--body)}
+.promo-legend .last-promo>span:before{background:var(--age-text);width:7px;height:7px}
+@container (max-width:575px){.promo-legend{padding:10px 14px;gap:5px 12px}.promo-legend>span:first-child{width:100%}}
+.last-promo.never{--age-bg:#f1f4f7;--age-text:#606e7f}
+.last-promo.recent{--age-bg:#e3f8ef;--age-text:#057452}
+.last-promo.amber{--age-bg:#fff6d3;--age-text:#806000}
+.last-promo.orange{--age-bg:#fff0df;--age-text:#a04b08}
+.last-promo.overdue{--age-bg:#feebeb;--age-text:#bb3032}
 .recommendations{padding:18px 24px 20px;background:#f7faf9;border-top:1px solid #dfeee9;display:flex;flex-direction:column;gap:12px;min-width:0}
 .reco-title{flex-wrap:wrap}
 .reco-title>.inline>svg{color:var(--brand)}
@@ -89,9 +93,8 @@
 .work-cluster>button{display:grid;width:100%;grid-template-columns:1.3fr 1fr 1fr 1fr;align-items:center;justify-items:start;text-align:left;gap:10px;font-size:13px;padding:10px 14px;border-top:1px solid var(--line)}
 .work-cluster>button:hover{background:var(--light)}
 .grouped-works .pills{flex-wrap:wrap}
-@container (min-width:1130px){.v-index .promo-score span{display:inline}}
 @container (max-width:985px){
-  .v-row{padding:0 15px;gap:7px;grid-template-columns:17px minmax(154px,1.85fr) .72fr .76fr .95fr 1fr .8fr .9fr 72px}
+  .v-row{padding:0 15px;gap:7px;grid-template-columns:17px minmax(154px,1.85fr) .72fr .9fr minmax(90px,1fr) minmax(112px,1.2fr) .85fr 72px}
   .v-city,.v-carrier{display:none}
   .v-title small{display:block;font-size:11px}
   .topic-record{grid-template-columns:minmax(0,1fr) 155px 75px 78px;gap:12px}
@@ -103,10 +106,9 @@
   .mobile-sort .select select{font-size:12px;min-height:30px;padding-block:4px}
   .v-filters{padding:15px;gap:11px}
   .quick-filters{gap:18px;padding:0 15px}
-  .v-row.v-record{padding:14px;grid-template-columns:18px 1fr 1fr auto auto;grid-template-areas:'pick phone phone cat opt' 'price price rent recent recent' 'score score score plans plans';gap:10px;align-items:center}
-  .v-record>input{grid-area:pick}.v-title{grid-area:phone;gap:4px}.v-price{grid-area:price}.v-rent{grid-area:rent}.v-recent{grid-area:recent;text-align:right}.v-index{grid-area:score}.v-plans{grid-area:plans;text-align:right}.v-grade{grid-area:cat}.v-options{grid-area:opt}
+  .v-row.v-record{padding:14px;grid-template-columns:18px 1fr 1fr auto auto;grid-template-areas:'pick phone phone cat opt' 'price price price rent rent' 'recent recent recent plans plans';gap:10px;align-items:center}
+  .v-record>input{grid-area:pick}.v-title{grid-area:phone;gap:4px}.v-price{grid-area:price}.v-rent{grid-area:rent;text-align:right}.v-recent{grid-area:recent;flex-wrap:wrap}.v-plans{grid-area:plans;text-align:right}.v-grade{grid-area:cat}.v-options{grid-area:opt}
   .v-row>span>i,.v-row>strong>i,.v-plans i{display:inline;font-size:12px;font-weight:400;color:var(--muted);margin-right:4px}
-  .v-index .promo-score span{display:inline}
   .v-title small{font-size:11px;white-space:normal}
   .topic-record{grid-template-columns:1fr auto auto;padding:14px;gap:10px}
   .topic-title{grid-column:1/-1}

@@ -1,3 +1,4 @@
+import {activityLabels} from '../shared/research'
 import { useId, useMemo, useRef, useState, useLayoutEffect } from 'react'
 import { ArrowDownRight, ArrowUpRight, ArrowRight, ChevronDown, CircleCheck, Package, Lightbulb, Radar, Radio, Files, Image as ImageIcon, PackagePlus, Plus, Inbox, UserRoundCheck, Send, Play, ChevronRight, ChartNoAxesCombined } from 'lucide-react'
 import { dayKey,fileUrl,deptName,clock,relative,author,formatName } from '../shared/model'
@@ -117,11 +118,12 @@ function Team(){
       {depts.map(k=>{
         const Icon=departmentIcons[k]
         const group=state.agents.filter(a=>a.kind===k)
-        const amount=state.works.filter(w=>w.kind===k&&w.agentId&&w.generatedAt&&dayKey(w.generatedAt)===dayKey(state.now)).length
+        const amount=k==='insight'?(state.marketPoints||[]).filter(p=>!p.ignored&&!p.archived&&p.origin!=='演示示例'&&dayKey(p.createdAt)===dayKey(state.now)).length:
+          state.works.filter(w=>w.kind===k&&w.agentId&&w.generatedAt&&dayKey(w.generatedAt)===dayKey(state.now)).length
         return <button key={k} onClick={()=>go('agents',{dept:k})}>
           <span className={'dept-icon tone-'+kindTone[k]}><Icon size={17}/></span>
           <strong>{deptName[k]}</strong><span className="team-n">{group.length} 人</span>
-          <span className="team-output">{k==='live'?'已排 '+state.schedules.filter(s=>s.type==='live').length+' 场':<>今日产出 <b>{amount}</b></>}</span>
+          <span className="team-output">{k==='live'?'已排 '+state.schedules.filter(s=>s.type==='live').length+' 场':<>{k==='insight'?'今日新增需求':'今日产出'} <b>{amount}</b></>}</span>
           <ChevronRight size={15}/>
         </button>
       })}
@@ -158,10 +160,11 @@ export function Execution({days=1,limit=0}:{days?:number;limit?:number}){
 }
 export function ActivityList({state,rows=state.events.slice(0,6)}:{state:State;rows?:State['events']}){
   const {show}=useApp()
+  const label=activityLabels(state)
   return <div className="activity-list">{rows.length?rows.map(e=>{
     const work=state.works.find(w=>w.id===e.target)
     const asset=state.assets.find(a=>a.id===e.target)
-    return <button key={e.id} disabled={!work&&!asset} onClick={()=>show({type:work?'work':'asset',id:e.target})}><i/><span><strong>{author(state,e.actor)}</strong> {e.action} · {e.label}</span><time title={relative(e.at,state.now)}>{dayKey(e.at)===dayKey(state.now)?clock(e.at):dayKey(e.at).slice(5)}</time></button>
+    return <button key={e.id} disabled={!work&&!asset} onClick={()=>show({type:work?'work':'asset',id:e.target})}><i/><span><strong>{author(state,e.actor)}</strong> {e.action} · {label(e)}</span><time title={relative(e.at,state.now)}>{dayKey(e.at)===dayKey(state.now)?clock(e.at):dayKey(e.at).slice(5)}</time></button>
   }):<Empty title="暂无操作记录"/>}</div>
 }
 export function Dashboard(){

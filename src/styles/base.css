@@ -75,6 +75,7 @@ button.link:hover,a.link:hover{color:var(--dark);text-decoration:underline}
 .drop{position:relative}
 .floating{position:absolute;z-index:32;top:calc(100% + 8px);min-width:100%;animation:pop .14s ease-out;text-align:left}
 .floating.right{right:0}.floating.left{left:0}
+.floating.in-view{position:fixed;min-width:0;width:max-content;max-height:calc(100dvh - 16px);overflow-y:auto;border-radius:12px;box-shadow:var(--float)}
 .menu{padding:6px;background:white;border-radius:12px;border:1px solid var(--line);box-shadow:var(--float);min-width:156px}
 .menu>button,.menu>a{display:flex;width:100%;align-items:center;text-align:left;gap:10px;border-radius:7px;min-height:37px;font-size:13px;color:#3b4654;padding:7px 11px;white-space:nowrap}
 .menu>button svg,.menu>a svg{width:16px;height:16px;color:#697687}
