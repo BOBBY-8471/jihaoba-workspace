@@ -45,7 +45,7 @@ export function priceScope(text:string){
   if(above||below)return {min:above?read(above):1,max:below?read(below):Infinity}
 }
 
-function summarize(a:Asset){
+export function summarize(a:Asset){
   const f=analyzeNumber(a.title)
   const digits=f.masked?[]:Array.from(new Set(a.title),d=>({digit:d,n:a.title.split(d).length-1})).sort((x,y)=>y.n-x.n)
   const patterns=f.patterns.filter(v=>v.name!=='分段记忆').map(v=>v.name)

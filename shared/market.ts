@@ -181,7 +181,7 @@ export function marketSearchText(p:MarketPoint){
   return [p.title,p.origin,p.voice,p.decision,p.discovery,p.need,p.pain,p.topic,p.category,p.cause,p.fit,p.next,p.region,p.audience,p.scene,p.stage,p.band,p.type,
     ...p.aliases,...p.levels,...p.carriers,...p.sources.flatMap(src=>[src.title,src.quote])].join(' ')
 }
-export type MarketSettings=Pick<IdeaRequest,'provider'|'depth'|'budget'|'searchRate'|'fetchRate'>&{webEnabled:boolean}
+export type MarketSettings=Pick<IdeaRequest,'execution'|'provider'|'depth'|'budget'|'searchRate'|'fetchRate'>&{webEnabled:boolean}
 export const marketDefaults:MarketSettings={provider:'deepseek',depth:'标准',budget:1,searchRate:.005,fetchRate:.005,webEnabled:true}
 export interface MarketConfig extends Base{
   groups:TopicGroup[];settings:MarketSettings
@@ -221,6 +221,7 @@ export type MarketContext={
   recentPlans?:string[];distribution?:string[];opportunities?:string[]
 }
 export interface MarketJob extends Base{
+  run?:import('./harness.ts').RunInfo
   title:string;request:MarketRequest;previousId:string;status:JobStatus;step:string;startedAt:number;endedAt:number;error:string
   scheduledDay?:string
   direction?:string;plan?:string;version?:number;restricted?:boolean

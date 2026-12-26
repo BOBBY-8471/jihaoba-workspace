@@ -5,7 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 process.chdir(root)
-const health = 'http://127.0.0.1:4173/api/health'
+const port = process.env.JHB_HARNESS_PORT || '4183'
+const health = 'http://127.0.0.1:'+port+'/api/health'
 
 async function ready() {
   const response = await fetch(health, {
@@ -14,8 +15,8 @@ async function ready() {
   }).catch(() => null)
   if (!response) return false
   const status = await response.json().catch(() => null)
-  if (response.ok && status?.app === 'jihaoba-workbench' && status.ok) return true
-  throw new Error('本机端口 4173 正被其他服务使用，请释放该端口后重试。')
+  if (response.ok && status?.app === 'jihaoba-workbench' && status.harness === 'codex-cli' && status.ok) return true
+  throw new Error('本机端口 '+port+' 正被其他服务使用，请释放该端口后重试。')
 }
 
 async function launch() {
@@ -24,10 +25,10 @@ async function launch() {
   if (!existsSync('dist/index.html') || !existsSync('node_modules/express')) {
     throw new Error('缺少运行文件。请在工作台目录依次执行 npm ci 和 npm run build。')
   }
-  const log = openSync('workbench.log', 'a')
+  const log = openSync('workbench-harness.log', 'a')
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/index.ts'], {
     cwd: root, detached: true, windowsHide: true, stdio: ['ignore', log, log],
-    env: { ...process.env, PORT: '4173', JHB_DATA: 'data' }
+    env: { ...process.env, JHB_HARNESS_PORT: port }
   })
   closeSync(log)
   let failure
@@ -39,7 +40,7 @@ async function launch() {
     if (failure) throw failure
     if (child.exitCode !== null) break
   }
-  throw new Error('工作台启动失败，请查看工作台目录中的 workbench.log。')
+  throw new Error('工作台启动失败，请查看工作台目录中的 workbench-harness.log。')
 }
 
 launch().catch(err => {

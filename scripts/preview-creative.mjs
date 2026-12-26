@@ -7,15 +7,15 @@ import {createApp} from '../server/http.ts'
 import {createWorkspaceKeys} from '../server/ideaWebKeys.ts'
 
 process.chdir(resolve(import.meta.dirname,'..'))
-const root=resolve('.local','creative-l1-v32')
+const root=resolve('.local','creative-l1-v32-harness')
 const clientDirectory=resolve(root,'dist')
-const port=Number(process.env.PORT||5220)
+const port=Number(process.env.JHB_HARNESS_IDEA_PORT||5221)
 const endpoint='http://127.0.0.1:'+port
 async function ready(){
   const response=await fetch(endpoint+'/api/health',{redirect:'manual',signal:AbortSignal.timeout(1500)}).catch(()=>null)
   if(!response)return false
   const health=await response.json().catch(()=>null)
-  if(health?.ok&&health.creativePreview&&health.creativeL1===2)return true
+  if(health?.ok&&health.harness==='codex-cli'&&health.creativePreview&&health.creativeL1===2)return true
   throw new Error('端口 '+port+' 已有其他服务，请换一个预览端口。')
 }
 if(!existsSync(resolve(clientDirectory,'index.html'))||process.argv.includes('--build')){
@@ -36,7 +36,7 @@ if(!process.argv.includes('--build-only')&&!await ready()){
       await delay(250)
       if(await ready())break
       if(failure)throw failure
-      if(child.exitCode!==null||n===79)throw new Error('预览启动失败，请查看 .local/creative-l1-v32/preview.log。')
+      if(child.exitCode!==null||n===79)throw new Error('预览启动失败，请查看 .local/creative-l1-v32-harness/preview.log。')
     }
   }else{
     const service=await createApp({creativePreview:true,data:resolve(root,'preview-data'),clientDirectory,keyFactory:createWorkspaceKeys})

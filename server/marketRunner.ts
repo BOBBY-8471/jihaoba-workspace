@@ -1,3 +1,6 @@
+import {newRun,runLimits} from '../shared/harness.ts'
+import type {Runtime} from './harness/runtime.ts'
+import {runMarketAgent} from './harness/market.ts'
 import {activeJob} from '../shared/creative.ts'
 import {marketLimits,marketMode,marketScope,marketScore,marketTitle} from '../shared/market.ts'
 import type {MarketJob,MarketRequest} from '../shared/market.ts'
@@ -26,17 +29,22 @@ function finish(db:Store,job:MarketJob,status:'failed'|'done'|'cancelled',detail
   db.put('marketJobs',job)
   db.log(job.creator,'市场研究 · '+job.step,job.id,job.title,detail)
 }
-export function marketRunner(databases:Store[],harness:Harness){
+export function marketRunner(databases:Store[],harness:Harness,runtime?:Runtime){
   const running=new Map<Store,Active>()
   let closed=false
   for(const db of databases){
     if(!db.initialized)continue
+    const plan=db.find('marketSchedules','daily')
+    if(runtime&&plan?.enabled&&!plan.limits.execution)db.write(()=>pauseMarketSchedule(db,plan,'请重新确认 Codex CLI 模型和费用。',Date.now()))
     const interrupted=db.db.prepare("SELECT payload FROM objects WHERE collection='marketJobs' AND json_extract(payload,'$.status') IN ('queued','running')").all()
     for(const row of interrupted)db.write(()=>finish(db,JSON.parse(String(row.payload)),'failed','上次运行中断，未自动重试。'))
   }
-  const checkWeb=(db:Store)=>ensure(harness.hasWeb(db),'请先连接 DeepSeek 联网服务。已启用正式空间时请在正式空间研究。',409)
+  const checkWeb=(db:Store,r:Pick<MarketRequest,'execution'|'budget'|'searchRate'|'fetchRate'>)=>{
+    if(runtime){runtime.approve(db,r,true);return}
+    ensure(harness.hasWeb(db),'请先连接 DeepSeek 联网服务。已启用正式空间时请在正式空间研究。',409)
+  }
   async function execute(db:Store,{job,controller}:Active){
-    const timer=AbortSignal.timeout(job.request.depth==='深度'?1500000:900000)
+    const timer=runtime?.timeout(job.request.depth)??AbortSignal.timeout(runLimits[job.request.depth].minutes*60000)
     const signal=AbortSignal.any([controller.signal,timer])
     const check=()=>{
       signal.throwIfAborted()
@@ -47,7 +55,7 @@ export function marketRunner(databases:Store[],harness:Harness){
         const plan=db.find('marketSchedules','daily')
         ensure(plan?.enabled&&plan.paidAt&&plan.creator===job.creator&&plan.lastJob===job.id,'每日研究已暂停或授权已变更。',409)
       }
-      checkWeb(db)
+      checkWeb(db,job.request)
     }
     const event=(step:string,detail:string)=>{
       signal.throwIfAborted()
@@ -60,10 +68,12 @@ export function marketRunner(databases:Store[],harness:Harness){
     try{
       check()
       const tools=harness.resolveTools(db,job.request)
-      const result=await researchMarket(db,{job,tools,event,signal})
+      const context={job,tools,event,signal}
+      const result=runtime?await runMarketAgent(db,context,runtime,check):await researchMarket(db,context)
       signal.throwIfAborted()
       db.write(()=>{
         check()
+        if('verify' in result&&typeof result.verify==='function')result.verify()
         const current=prepareMarket(db,job.request)
         ensure(current.version===result.version,'企业知识、库存、分类或岗位配置已变化，请按最新资料重新研究。',409)
         const trace=job.trace!,points=current.points
@@ -79,8 +89,15 @@ export function marketRunner(databases:Store[],harness:Harness){
             continue
           }
           const {existing,saved,added}=staged,{refs}=item
-          db.put('marketPoints',saved)
           const entry=trace.saved.find(row=>row.id===saved.id)
+          // A new hypothesis may gain evidence before this same transaction
+          // finishes. Its final source count must agree with the saved card.
+          if(entry?.hypothesis&&!entry.merged&&added>0){
+            saved.origin='AI 联网研究'
+            entry.hypothesis=false
+            job.hypotheses=Math.max(0,(job.hypotheses||0)-1)
+          }
+          db.put('marketPoints',saved)
           if(entry){
             entry.refs=[...new Set([...entry.refs,...refs])]
             entry.added+=added;entry.discovery=saved.discovery;entry.confidence=saved.confidence;entry.score=marketScore(saved.ratings)?.score??null
@@ -122,10 +139,12 @@ export function marketRunner(databases:Store[],harness:Harness){
     if(previousId)db.need('marketJobs',previousId)
     const seed=request.seedId?db.need('marketPoints',request.seedId):undefined
     const title=plain(seed?'深入研究 · '+seed.title:request.focus||marketScope(request)||request.mode,100)
-    const j:MarketJob={id:uid(),title,version:2,limit:marketLimits[request.depth],core:0,scenarios:0,duplicates:0,hypotheses:0,creator,createdAt:now,updatedAt:now,startedAt:now,endedAt:0,previousId,scheduledDay,request,
-      status:'running',step:'开始研究',error:'',model:harness.resolveTools(db,request).model,inputTokens:0,outputTokens:0,
+    const connection=runtime?.approve(db,request,true)
+    const j:MarketJob={id:uid(),title,version:2,limit:marketLimits[request.depth],core:0,scenarios:0,duplicates:0,hypotheses:0,creator,createdAt:now,updatedAt:now,startedAt:runtime?0:now,endedAt:0,previousId,scheduledDay,request,
+      status:runtime?'queued':'running',step:runtime?'排队中':'开始研究',error:'',model:connection?.model||harness.resolveTools(db,request).model,
+      run:connection?newRun(connection.profile):undefined,inputTokens:0,outputTokens:0,
       searches:0,reads:0,pages:0,estimate:0,modelCost:0,found:0,created:0,merged:0,pending:0,
-      trace:{events:[{step:'开始研究',detail:(scheduledDay?'每日定时研究 · ':'')+request.mode+' · '+request.depth,at:now}],results:[],pages:[],skipped:[],saved:[]}}
+      trace:{events:[{step:runtime?'排队中':'开始研究',detail:(scheduledDay?'每日定时研究 · ':'')+request.mode+' · '+request.depth,at:now}],results:[],pages:[],skipped:[],saved:[]}}
     db.put('marketJobs',j)
     db.log(j.creator,scheduledDay?'每日定时研究':'发起市场研究',j.id,title,request.mode)
     return j
@@ -134,7 +153,21 @@ export function marketRunner(databases:Store[],harness:Harness){
     const entry={controller:new AbortController(),job}
     running.set(db,entry)
     setImmediate(()=>{
-      if(!entry.controller.signal.aborted)void execute(db,entry).catch(()=>console.error('无法保存市场研究状态，请检查本机数据库。'))
+      if(entry.controller.signal.aborted)return
+      const launch=async()=>{
+        const release=await runtime?.acquire(db,entry.controller.signal)
+        try{
+          if(entry.controller.signal.aborted)return
+          if(runtime)db.write(()=>{
+            job.startedAt=Date.now()
+            job.status='running'
+            log(job,'开始研究',job.model)
+            db.put('marketJobs',job)
+          })
+          await execute(db,entry)
+        }finally{release?.()}
+      }
+      void launch().catch(()=>{if(!entry.controller.signal.aborted)console.error('无法保存市场研究状态，请检查本机数据库。')})
     })
     return {id:job.id}
   }
@@ -142,7 +175,7 @@ export function marketRunner(databases:Store[],harness:Harness){
     marketAdmin(s)
     const {request,previousId}=marketSubmission.parse(data)
     request.mode=marketMode(request)
-    checkWeb(db)
+    checkWeb(db,request)
     ensure(!running.has(db),'本空间已有市场研究正在运行，请查看研究记录。',409)
     return launch(db,db.write(()=>makeJob(db,s.member.id,request,Date.now(),previousId)))
   }

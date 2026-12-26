@@ -1,15 +1,19 @@
-import {ModelBadge,useDeepSeek} from './DeepSeek'
-import {useEffect,useMemo,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,CircleCheck,FileSearch,GitCompareArrows,Layers3,ScanSearch,Sparkles,X} from 'lucide-react'
+import {ExecutionBadge,Limits,ModelField,RunSummary,useDefaultsFor,useExecution} from './Harness'
+import {activeJob,jobLabels,money} from '../shared/creative'
+import {connections} from '../shared/harness'
+import {nextMarketRun as nextDailyRun} from '../shared/marketDaily'
+import type {ProductJob} from '../shared/harness'
+import {useEffect,useMemo,useState} from 'react'
+import {ArrowLeft,ArrowRight,BookOpen,CalendarClock,Check,ChevronRight,CircleCheck,FileSearch,GitCompareArrows,Layers3,ScanSearch,Sparkles,X} from 'lucide-react'
 import type {Asset} from '../shared/model'
-import {mask,stamp,yuan} from '../shared/model'
+import {clock,mask,stamp,yuan} from '../shared/model'
 import {analyzeNumber,phonePattern} from '../shared/phone'
 import {grade,rentLabel} from '../shared/promotion'
 import {catalog,groupKinds,groupLabels,productCode,searchableNumber} from '../shared/catalog'
 import type {CatalogGroup} from '../shared/catalog'
 import {defaultKnowledge,emptySummary,indexStudies,knowledgeLabels,modeLabels,statusText,studyLabel,targetKey} from '../shared/research'
 import type {ResearchTarget,Study,StudySummary} from '../shared/research'
-import {api,useApp,useBusy} from './context'
+import {api,message,useApp,useBusy} from './context'
 import type {Panel} from './context'
 import {Button,Drawer,Empty,ErrorText,Field,Label,Note,PageTitle,SearchBox,SectionHead,Segmented,Select,SubmitBar,usePage} from './ui'
 
@@ -48,7 +52,7 @@ export function KnowledgeForm({creative=false,market=false}:{creative?:boolean;m
 type IndexProps={groups:Map<string,CatalogGroup>;studies:Map<string,StudySummary>}
 export function ResearchHub({groups,studies}:IndexProps){
   const {state:s,show,go,query}=useApp()
-  const {status,recheck}=useDeepSeek()
+  const model=useExecution(useDefaultsFor('product').profile)
   const [mode,choose]=useState('all'),[filter,select]=useState(query.get('filter')||''),[q,search]=useState('')
   const items=s.assets.filter(a=>a.kind==='product'&&a.state==='active'&&phonePattern.test(a.title))
   const products=useMemo(()=>new Map(s.assets.filter(a=>a.kind==='product').map(a=>[a.id,a])),[s.assets])
@@ -67,9 +71,9 @@ export function ResearchHub({groups,studies}:IndexProps){
   return <div className="page-stack l1-page">
     <div><Button icon={ArrowLeft} variant="text" onClick={()=>go('product')}>返回商品库</Button></div>
     <PageTitle title="AI 商品研究" description="从在库号码中寻找购买理由和选购顾虑，区分商品事实与客户假设。">
-      <ModelBadge status={status} recheck={recheck}/><Button icon={BookOpen} onClick={()=>show({type:'knowledge'})}>企业知识</Button>
+      <ExecutionBadge model={model}/><Button icon={BookOpen} onClick={()=>show({type:'knowledge'})}>企业知识</Button>
     </PageTitle>
-    {status&&!status.ok&&<Note tone="warn">{status.message} 已有档案仍可查看。</Note>}
+    {model.status&&model.issue&&<Note tone="warn">{model.issue} 已有档案仍可查看，可在新任务中另选模型。</Note>}
     {!allowResearch(s)&&<Note tone="warn">请在数字员工中启用商品营销策划，并为其配置「商品研究」技能。</Note>}
     <section className="l1-modes">{options.map(({key,icon:Icon,detail,hint,disabled})=>
       <button className="box l1-mode" data-mode={key} key={key} disabled={disabled} onClick={()=>show({type:'study',key})}>
@@ -77,6 +81,8 @@ export function ResearchHub({groups,studies}:IndexProps){
         <p>{detail}</p><small>{hint}</small>
       </button>)}</section>
     {!items.length&&<Note>当前没有在库手机号。请先添加号码或导入库存表。</Note>}
+    <ProductPlan/>
+    <ProductJobs groups={groups}/>
     <section className="box l1-hub">
       <div className="l1-head"><SectionHead title="研究记录" aside={<Label>{all.length} 个对象</Label>}/>
         <Segmented style="pills" value={mode} onChange={choose} items={[['all','全部'],['single','单品'],['group','分组'],['compare','对比']]}/>
@@ -141,23 +147,23 @@ export function StudyForm({m}:{m:Panel}){
   const [groupId,select]=useState(m.target?.mode==='group'?m.target.id:'')
   const mode=m.target?.mode||((m.key==='group'||m.key==='compare')?m.key:'single')
   const groups=useMemo(()=>catalog(s.assets),[s.assets])
-  const {status,recheck}=useDeepSeek()
-  const ctrl=useRef<AbortController|undefined>(undefined)
-  const [elapsed,tick]=useState(0)
+  const defaults=useDefaultsFor('product')
+  const previous=s.productJobs.find(j=>j.id===m.id)
+  const [plan]=useState(s.productSchedules[0])
+  const [daily,repeat]=useState(m.key==='daily')
+  const [time,chooseTime]=useState(plan?.time||'09:00')
+  const [choice,changeLimit]=useState(previous?.request||(daily&&plan?.request)||defaults)
+  const model=useExecution(choice.profile)
   const [paid,agree]=useState(false)
-  useEffect(()=>()=>ctrl.current?.abort(),[])
-  useEffect(()=>{
-    if(!task.busy)return
-    const start=Date.now()
-    const timer=setInterval(()=>tick(Math.floor((Date.now()-start)/1000)),1000)
-    return ()=>clearInterval(timer)
-  },[task.busy])
+  const busy=s.productJobs.some(activeJob)
   const items=s.assets.filter(a=>a.kind==='product'&&a.state==='active'&&phonePattern.test(a.title))
   const selected=items.filter(a=>ids.includes(a.id))
   const group=groups.get(groupId)
   const target:ResearchTarget=mode==='group'?{mode,id:groupId}:mode==='single'?{mode,id:ids[0]}:{mode,ids}
   const selectedKey=mode==='group'?groupId:ids.join('|')
-  useEffect(()=>agree(false),[selectedKey])
+  const versions=(group?.items||selected).map(a=>a.id+'-'+a.updatedAt).join()
+  useEffect(()=>agree(false),[selectedKey,versions,daily,time,model.execution?.signature])
+  const next=time?nextDailyRun(time,s.now,plan?.lastAt):0
   const ready=mode==='group'?!!group:ids.length===selected.length&&(mode==='single'?ids.length===1:ids.length>=2&&ids.length<=6)
   const candidate=searchableNumber(q)
   const results=items.filter(a=>!q||searchableNumber([a.title,mask(a.title),a.region,grade(a),analyzeNumber(a.title).primary,productCode(a.id)].join(' ')).includes(candidate))
@@ -168,35 +174,31 @@ export function StudyForm({m}:{m:Panel}){
     pick(current=>mode==='single'?[id]:current.includes(id)?current.filter(n=>n!==id):[...current,id])
   }
   async function run(){
-    if(!ready||!skillOn||!status?.ok||!paid)return
-    const controller=new AbortController()
-    ctrl.current=controller
-    tick(0)
-    try{
-      const result=await api<{id:string;count:number}>('research/run',{...target,provider:'deepseek',paid},controller.signal)
+    if(!ready||!skillOn||!model.execution||!paid||busy)return
+    const fields={target,execution:model.execution,depth:choice.depth,budget:choice.budget,paid}
+    if(daily){
+      await api('research/daily',{...fields,updatedAt:plan?.updatedAt||0,time,enabled:true})
       await refresh()
-      if(controller.signal.aborted)return
-      go('product',target.mode==='compare'?{report:result.id,pane:'profile'}:
-        target.mode==='group'?{group:target.id,pane:'profile'}:{product:target.id,pane:'profile'})
-      toast(result.count?'研究完成，新增 '+result.count+' 条营销点':'档案已保存，暂未发现新的营销点')
-    }catch(e){
-      if(controller.signal.aborted){toast('已取消本次研究','info');back();return}
-      if(e instanceof Error)throw e
-      throw new Error('研究未完成，请重试')
-    }finally{ctrl.current=undefined}
+      go('product',{view:'research'})
+      toast('已启用每日商品研究')
+      return
+    }
+    const {id}=await api<{id:string}>('research/run',{...fields,previousId:previous?.id})
+    await refresh()
+    go('product',{view:'research',job:id})
+    toast('已加入商品研究队列，可关闭页面')
   }
   return <Drawer size="medium" title={modeLabels[mode]} sub={mode==='group'?'分析整组在库商品，不逐件生成单品档案。':mode==='compare'?'对选定样本做一次横向研究，单品档案保持独立。':'根据当前在库资料和同类样本挖掘营销点。'}
     busy={task.busy} onSubmit={()=>task.run(run)} footer={<>
       <ErrorText text={task.error}/>
       <div className="footer-right">
-        <Button onClick={()=>task.busy?ctrl.current?.abort():back()}>{task.busy?'取消研究':'取消'}</Button>
-        <Button type="submit" icon={Sparkles} variant="primary" busy={task.busy} disabled={!ready||!status?.ok||!skillOn||!paid}>{task.busy?'研究中 · '+elapsed+' 秒':inHistory.length?'重新研究':'开始研究'}</Button>
+        <Button onClick={back} disabled={task.busy}>取消</Button>
+        <Button type="submit" icon={Sparkles} variant="primary" busy={task.busy} disabled={!ready||!model.execution||!choice.budget||!skillOn||!paid||busy||daily&&!next}>{daily?'保存并启用每日计划':previous?'重新运行':inHistory.length?'重新研究':'开始研究'}</Button>
       </div>
     </>}>
     <div className="stack l1-launch">
-      <div className="row-between wrap"><strong>研究模型</strong><ModelBadge status={status} recheck={recheck}/></div>
+      {busy&&<Note tone="warn">已有商品研究排队或执行中，可以在 AI 商品研究中查看进度。</Note>}
       {!skillOn&&<Note tone="warn">请启用商品营销策划数字员工和商品研究技能。</Note>}
-      {status&&!status.ok&&<Note tone="warn">{status.message}</Note>}
       {!m.target&&!task.busy&&<>
         <div className="row-between">
           <strong>{mode==='group'?'选择一个分组':mode==='compare'?'选择 2～6 件在库商品':'选择一个号码'}</strong>
@@ -217,11 +219,95 @@ export function StudyForm({m}:{m:Panel}){
         <small>标价 ¥{yuan(group.min)} – {yuan(group.max)}　中位数 ¥{yuan(group.median)}</small>
       </div>:!!selected.length&&<TargetList items={selected} remove onPick={mode==='compare'&&!m.target&&!task.busy?change:undefined}/>}
       {m.target&&!ready&&<Note tone="warn">可用商品已发生变化，请重新选择在库号码。</Note>}
-      {task.busy?<div className="l1-progress" role="status"><Sparkles size={22}/><strong>正在研究商品资料</strong><p>DeepSeek 返回后，工作台会核对事实依据与商品状态。</p><div className="loading-line"/></div>:
-        <>
-          <Note>{inHistory.length?'已有 '+inHistory.length+' 次研究，保留历史档案。':''}DeepSeek 将处理企业研究知识、数字特征、标价分组、商品差异和历史营销角度。潜在资产层级仅作客群假设。完整手机号和结算价留在本机。每次最多生成 3 条营销点。</Note>
-          <label className="ds-consent"><input type="checkbox" disabled={!status?.ok||!ready||!skillOn} checked={paid} onChange={e=>agree(e.target.checked)}/>同意本次调用 DeepSeek 可能产生的费用。结果未通过校验时最多再请求一次。</label>
-        </>}
+      {!previous&&<Segmented items={[['now','本次研究'],['daily','每日定时研究']]} value={daily?'daily':'now'} onChange={v=>repeat(v==='daily')}/>}
+      {daily&&<>
+        <Field label="每日运行时间（北京时间）" required hint={next?next<=s.now?'今天的时间已过，确认后将补跑今天这一次。':'下次运行 '+stamp(next):''}>
+          <input className="control" aria-label="商品每日运行时间" type="time" required value={time} onChange={e=>chooseTime(e.target.value)}/>
+        </Field>
+        <Note tone="warn">{plan?.enabled?'将替换「'+plan.name+'」的每日研究。':''}每个空间只保留一个商品计划，服务开启时每天最多运行一次。商品资料或分组成员变化会暂停计划。</Note>
+      </>}
+      <ModelField model={model} depth={choice.depth} onChange={()=>agree(false)}/>
+      <Limits {...choice} change={v=>{changeLimit({...choice,...v});agree(false)}}/>
+      <Note>{inHistory.length?'已有 '+inHistory.length+' 次研究，保留历史档案。':''}所选模型将处理企业知识、数字特征、标价与分组、同类商品和历史营销角度。完整手机号与结算价留在本机。本次最多新增 3 条营销点。</Note>
+      <label className="ds-consent"><input type="checkbox" disabled={!model.execution||!ready||!skillOn||busy||!choice.budget} checked={paid} onChange={e=>agree(e.target.checked)}/>同意{daily?'每天按计划使用':'本次使用'} {connections[model.profile]}，按每次 ¥{money(choice.budget)} 预估上限运行，实际用量以服务账单为准。</label>
     </div>
   </Drawer>
+}
+
+function ProductPlan(){
+  const {state:s,show,refresh,toast,confirm}=useApp()
+  const plan=s.productSchedules[0]
+  if(!plan)return <small>选择单品、分组或对比研究后，可在表单中设置每日定时研究。默认关闭。</small>
+  const next=nextDailyRun(plan.time,s.now,plan.lastAt)
+  const pause=()=>confirm('暂停定时商品研究？','排队或执行中的定时任务会一并终止，已发出的请求可能计费。',async()=>{
+    await api('research/daily',{enabled:false,updatedAt:plan.updatedAt})
+    await refresh();toast('每日商品研究已暂停')
+  },true)
+  return <section className="box padded stack">
+    <div className="row-between wrap">
+      <div className="inline wrap"><CalendarClock size={18}/><b>每日商品研究</b><Label dot tone={plan.enabled?'green':'gray'}>{plan.enabled?'已启用':'已暂停'}</Label></div>
+      <div className="wrap">
+        <Button onClick={()=>show({type:'study',target:plan.request.target,key:'daily'})}>{plan.enabled?'编辑计划':'重新确认'}</Button>
+        {plan.enabled&&<Button onClick={pause}>暂停计划</Button>}
+      </div>
+    </div>
+    <p>{plan.name} · {connections[plan.request.profile]} · {plan.request.depth} · 每次 ¥{money(plan.request.budget)}</p>
+    <small>北京时间 {plan.time} {plan.enabled&&(next<=s.now?' · 等待今天的任务开始':' · 下次 '+stamp(next))}</small>
+    {plan.pausedReason&&<Note tone="warn">{plan.pausedReason}</Note>}
+  </section>
+}
+type JobRow=Omit<ProductJob,'trace'>
+function ProductJobs({groups}:Pick<IndexProps,'groups'>){
+  const {state:s,query}=useApp()
+  const {rows,pager}=usePage(s.productJobs,5,query.get('job')||'')
+  if(!rows.length)return null
+  return <section className="box padded hx-jobs">
+    <SectionHead title="数字员工运行记录" aside={<small>共 {s.productJobs.length} 次</small>}/>
+    {rows.map(j=><ProductRecord key={j.id} job={j} groups={groups} initial={query.get('job')===j.id||activeJob(j)}/>)}
+    {pager}
+  </section>
+}
+function ProductRecord({job:j,groups,initial}:{job:JobRow;groups:Map<string,CatalogGroup>;initial:boolean}){
+  const {state:s,refresh,go,show,confirm,toast}=useApp()
+  const [expanded,toggle]=useState(initial)
+  const [error,warn]=useState(''),[detail,set]=useState<ProductJob>()
+  const [now,time]=useState(Date.now)
+  const active=activeJob(j)
+  useEffect(()=>{
+    if(!active||!expanded)return
+    const handle=setInterval(()=>time(Date.now()),1000)
+    return ()=>clearInterval(handle)
+  },[active,expanded])
+  useEffect(()=>{
+    if(!expanded)return
+    const ctrl=new AbortController()
+    api<ProductJob>('research/tasks/'+encodeURIComponent(j.id),undefined,ctrl.signal)
+      .then(d=>{if(!ctrl.signal.aborted){set(d);warn('')}}).catch(e=>{if(!ctrl.signal.aborted)warn(message(e))})
+    return ()=>ctrl.abort()
+  },[j.id,j.updatedAt,expanded])
+  const stop=()=>confirm('终止商品研究？','本轮不会保存商品档案。已发出的请求可能产生费用。',async()=>{
+    await api('research/stop',{id:j.id});await refresh();toast('研究已终止')
+  },true)
+  const study=s.studies.find(v=>v.id===j.studyId)
+  return <details open={expanded} onToggle={e=>toggle(e.currentTarget.open)}>
+    <summary>
+      <Label dot tone={active?'blue':j.status==='done'?'green':j.status==='failed'?'red':'gray'}>{jobLabels[j.status]}</Label>
+      <span className="grow"><b>{j.scheduledDay&&'定时 · '}{j.name||modeLabels[j.request.target.mode]}</b><small>{stamp(j.createdAt)} · {connections[j.run.profile]}</small></span>
+      <small>{active?j.step:j.status==='done'?'新增 '+(j.count||0)+' 条营销点':j.step} · 预估 ¥{money(j.estimate)}</small>
+      <ChevronRight size={16}/>
+    </summary>
+    {expanded&&<div className="stack hx-record">
+      <RunSummary job={j}/>
+      <div className="row-between wrap">
+        <small>{j.startedAt?'执行 '+Math.max(0,Math.round(((j.endedAt||now)-j.startedAt)/1000))+' 秒':'未开始执行'} · 输入 {j.inputTokens} / 输出 {j.outputTokens} tokens</small>
+        <div className="wrap">
+          {study&&<Button variant="soft" onClick={()=>go('product',studyLocation(study.target,study,'profile',groups))}>查看商品档案</Button>}
+          {active?<Button variant="danger" onClick={stop}>终止任务</Button>:
+            <Button disabled={s.productJobs.some(activeJob)} onClick={()=>show({type:'study',id:j.id,target:j.request.target})}>重新运行</Button>}
+        </div>
+      </div>
+      <ErrorText text={error||j.error}/>
+      <div className="hx-events">{detail?.trace.events.map(({step,detail,at},i)=><div key={i}><small>{clock(at)}</small><b>{step}</b><span>{detail}</span></div>)}</div>
+    </div>}
+  </details>
 }

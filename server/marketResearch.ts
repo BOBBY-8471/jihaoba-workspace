@@ -112,7 +112,7 @@ export function prepareMarket(db:Store,r:MarketRequest){
 }
 
 const line=z.string().trim().min(2).max(320)
-function leadSchema(groups:TopicGroup[]){
+export function leadSchema(groups:TopicGroup[]){
   return z.object({
     title:z.string().trim().min(3).max(100),category:z.enum(groups.map(g=>g.name) as [string,...string[]]),topic:z.string().max(60),
     voice:line,decision:z.string().trim().max(240),
@@ -120,7 +120,7 @@ function leadSchema(groups:TopicGroup[]){
     ratings:z.array(z.object({points:z.number().int().min(0).max(100),reason:z.string().trim().min(2).max(180)})).length(6)
   })
 }
-function extractionSchema(groups:TopicGroup[],refs:string[],max:number,hypotheses:boolean){
+export function extractionSchema(groups:TopicGroup[],refs:string[],max:number,hypotheses:boolean){
   const evidence=z.object({
     ref:z.enum(refs as [string,...string[]]),channel:z.enum(webSources),type:z.enum(evidenceTypes),reason:line
   })
@@ -134,7 +134,7 @@ function extractionSchema(groups:TopicGroup[],refs:string[],max:number,hypothese
     .refine(d=>d.demands.length+(d.hypotheses?.length||0)<=max)
 }
 type Evidence=z.output<ReturnType<typeof extractionSchema>>['demands'][number]['evidence'][number]
-type Passage={crossIndustry:boolean;ref:string;url:string;title:string;quote:string;published:string;accessed:number}
+export type Passage={crossIndustry:boolean;ref:string;url:string;title:string;quote:string;published:string;accessed:number}
 function linkEvidence(row:Evidence,page:Passage,id:string):MarketSource{
   // The model selects an immutable passage id. Neither the quotation nor the URL comes from generated text.
   const {title,quote,published,accessed,url}=page
@@ -154,9 +154,9 @@ function linkEvidence(row:Evidence,page:Passage,id:string):MarketSource{
   }
   return reviewWebSource({title,url,quote,published,accessed,jobId:id,reason:plain(row.reason),type,channel,crossIndustry})
 }
-const titleRule='title 要能脱离页面单独看懂，用终端买家自己的短问题，明确写“手机号”“手机号码”或“手机靓号”。用等级时写“6A手机号”这样的完整称呼，不能只写“6A”“五连”“这个号”或用栏目名当标题。'
-const cardRule='voice 是代拟的第一人称独白，写一两句带情境和矛盾的自然表达，不加引号，不冒充访谈或虚构财务信息。audience 明确具体客群，scene 写触发事件，cause 是深层动机，need 是需求，pain 是迟疑原因。fit 只说明美号网的自营库存或其他供货资源能否满足买家需求，next 给出能实际核实或推翻判断的问题。每项一小句，避免围绕一个假设反复换说法。'
-const ratingRule='ratings 严格按六项顺序分别给 0 至 100 整数分和具体商业理由。待验证的假设也可得高分。证据数量、可信度、文献热度和投诉量不参与商业打分。'+scoringPrinciple+'按终端买家的规模、意愿和成交机会评价，同行资源匹配只影响供货能力，不计作客群、复购或购买意愿。低频高价需求要权衡单笔利润潜力、资金占用、战略意义和成交障碍。按适用的渠道评价，不能因缺少另一种供货方式扣分。未知的库存归属、利润、客户人数和转化率不得编造。'
+export const titleRule='title 要能脱离页面单独看懂，用终端买家自己的短问题，明确写“手机号”“手机号码”或“手机靓号”。用等级时写“6A手机号”这样的完整称呼，不能只写“6A”“五连”“这个号”或用栏目名当标题。'
+export const cardRule='voice 是代拟的第一人称独白，写一两句带情境和矛盾的自然表达，不加引号，不冒充访谈或虚构财务信息。audience 明确具体客群，scene 写触发事件，cause 是深层动机，need 是需求，pain 是迟疑原因。fit 只说明美号网的自营库存或其他供货资源能否满足买家需求，next 给出能实际核实或推翻判断的问题。每项一小句，避免围绕一个假设反复换说法。'
+export const ratingRule='ratings 严格按六项顺序分别给 0 至 100 整数分和具体商业理由。待验证的假设也可得高分。证据数量、可信度、文献热度和投诉量不参与商业打分。'+scoringPrinciple+'按终端买家的规模、意愿和成交机会评价，同行资源匹配只影响供货能力，不计作客群、复购或购买意愿。低频高价需求要权衡单笔利润潜力、资金占用、战略意义和成交障碍。按适用的渠道评价，不能因缺少另一种供货方式扣分。未知的库存归属、利润、客户人数和转化率不得编造。'
 type Prepared=ReturnType<typeof prepareMarket>
 function normalizeCard(fields:MarketFields){
   for(const field of ['title','voice','decision','audience','scene','need','pain','cause','fit','next','topic'] as const)fields[field]=plain(fields[field]).replace(/^[，。；、]+/,'')
@@ -270,7 +270,14 @@ async function researchFromWeb(db:Store,ctx:RunContext<MarketJob>,setup:Prepared
     input:{...common,原文目录:pages.map(p=>[p.ref,p.title,new URL(p.url).hostname,webChannel(p.url,'')]),
       正文:parts.map(p=>[p.ref,p.crossIndustry?'跨行业参考':'靓号市场',p.quote])}
   })
-  job.found=response.demands.length+(response.hypotheses?.length||0)
+  collectDemands(ctx,response,context,parts,history,candidates,requested)
+  return finish()
+}
+
+export function collectDemands(ctx:RunContext<MarketJob>,response:z.output<ReturnType<typeof extractionSchema>>,context:MarketContext,
+  parts:Passage[],history:MarketPoint[],candidates:Candidate[],requested:boolean){
+  const {job,event}=ctx,r=job.request,trace=job.trace!,allowed=allowHypotheses(r)
+  job.found+=response.demands.length+(response.hypotheses?.length||0)
   event('商业评估',!customerIssue(response.summary)&&plain(response.summary)||'已评估 '+job.found+' 条候选。')
   for(const proposal of response.demands){
     const {evidence,same,discovery,...fields}=proposal
@@ -312,10 +319,9 @@ async function researchFromWeb(db:Store,ctx:RunContext<MarketJob>,setup:Prepared
     event('购买决策自检',point.title+' · '+point.decisionQuestion+' '+point.decision)
   }
   if(allowed&&response.hypotheses)collectHypotheses(ctx,response.hypotheses,context,candidates,requested)
-  return finish()
 }
 
-function validateHypothesis(fields:MarketFields,requested:boolean){
+export function validateHypothesis(fields:MarketFields,requested:boolean){
   const {title,need,decision,scene,next,topic}=fields
   const decisionText=[title,need,decision].join(' ')
   if(!mobile.test(decisionText)&&!/号码|[4-8]\s*A\b/i.test(decisionText))return '没有说明与手机号购买的关系'

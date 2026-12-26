@@ -740,7 +740,7 @@ test('旧本机研究计划暂停，已排队的旧任务也不自动改为付�
 test('创意研究 HTTP 的身份和空间隔离，任务详情仅管理员可见',async t=>{
   const {dir,remove}=scratch()
   const f=fixture(t)
-  const app=await createApp({data:dir,creativeTools:f.tools})
+  const app=await createApp({harness:false,data:dir,creativeTools:f.tools})
   const server=app.app.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(async()=>{
@@ -808,7 +808,7 @@ test('临时 DeepSeek 仅验证官方模型列表，空间隔离，断开即清�
 })
 
 test('创意部接入共用 DeepSeek 接口，只有已确认任务能发送脱敏上下文，明细无密钥',async t=>{
-  const {dir,remove}=scratch(),app=await createApp({data:dir,creativePreview:true})
+  const {dir,remove}=scratch(),app=await createApp({harness:false,data:dir,creativePreview:true})
   const server=app.app.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(async()=>{

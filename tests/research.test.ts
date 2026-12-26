@@ -240,7 +240,7 @@ test('员工只读的库存与作品快照脱敏，不能通过预览选择完�
 
 test('研究 API 按当前登录空间写入，管理员切至员工端后隐藏研究内容，演示空间与正式空间隔离',async t=>{
   const {folder,remove}=temp()
-  const app=await createApp({data:folder,researchGenerator:fake})
+  const app=await createApp({harness:false,data:folder,researchGenerator:fake})
   const server=app.app.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(async()=>{

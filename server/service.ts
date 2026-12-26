@@ -42,6 +42,8 @@ export function snapshot(db:Store,s:Session,companyExists:boolean):State{
     return {...visible,design,shooting}
   })
   return {space:db.space,view:s.view,companyExists,me:s.member,revision:db.version,now:Date.now(),
+    harnessSettings:full?db.all('harnessSettings'):[],productSchedules:full?db.all('productSchedules'):[],
+    productJobs:full?db.db.prepare("SELECT json_remove(payload,'$.trace') AS summary FROM objects WHERE collection='productJobs' ORDER BY rowid DESC").all().map(row=>JSON.parse(String(row.summary))):[],
     people:members.map(({id,name,photo})=>({id,name,photo})),members:full?members:[],
     styles:db.all('styles').filter(i=>full||i.status==='enabled'&&i.type!=='prompt'&&!i.originalId&&![i.file,...i.images].some(key=>restricted.has(key))).map(i=>({...i,favorites:i.favorites.filter(id=>id===s.member.id)})),
     recommendations:db.all('recommendations'),drafts:db.all('drafts').filter(d=>d.creator===s.member.id),

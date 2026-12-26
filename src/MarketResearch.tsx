@@ -1,3 +1,5 @@
+import {ModelField,useExecution,useDefaultsFor} from './Harness'
+import {connections,runLimits} from '../shared/harness'
 import {useEffect,useState} from 'react'
 import {ArrowUpRight,BookOpen,Bot,Check,ChevronDown,ChevronRight,Compass,FileSearch,Globe2,History,Layers3,ListFilter,MessageSquareText,Play,Radar,Settings2,Square,X} from 'lucide-react'
 import {activeJob,depths,money,webLimits} from '../shared/creative'
@@ -56,29 +58,29 @@ function ResearchOptions({r,patch,check}:{r:MarketRequest;patch:(fields:Partial<
   </div>
 }
 type RunOptions=Omit<MarketSettings,'webEnabled'>
-function RunFields({r,change,leads}:{r:RunOptions;change:(partial:Partial<RunOptions>)=>void;leads?:React.ReactNode}){
+function RunFields({r,change,leads,webOnly}:{r:RunOptions;webOnly?:boolean;change:(partial:Partial<RunOptions>)=>void;leads?:React.ReactNode}){
   const limit=webLimits[r.depth]
   return <>
-    <Field label="研究深度" hint={'最多 '+limit.rounds+' 轮搜索 · 阅读 '+limit.reads+' 页 · '+(r.depth==='深度'?25:15)+' 分钟'}>
+    {!webOnly&&<><Field label="研究深度" hint={'最多 '+limit.rounds+' 轮搜索 · 阅读 '+limit.reads+' 页 · '+runLimits[r.depth].minutes+' 分钟'}>
       <Segmented items={depths.map(d=>[d,d] as const)} value={r.depth} onChange={depth=>change({depth})}/>
     </Field>
     {leads}
     <Field label="本次费用上限（元）" hint="按预估费用控制，实际以服务账单为准。">
       <input type="number" className="control" aria-label="本次费用上限" min={.0001} max={10000} step={.0001} required value={r.budget||''} onChange={e=>change({budget:Number(e.target.value)})}/>
-    </Field>
-    <details className="mk-fold"><summary>搜索与阅读单价<ChevronDown size={15}/></summary>
+    </Field></>}
+    <details className="mk-fold" open={webOnly}><summary>搜索与阅读单价<ChevronDown size={15}/></summary>
       <div className="form-grid">
-        <Field label="每次搜索（元）"><input type="number" aria-label="每次搜索" className="control" min={.0001} max={10000} step={.0001} value={r.searchRate||''} onChange={e=>change({searchRate:Number(e.target.value)})}/></Field>
-        <Field label="每次阅读（元）"><input type="number" aria-label="每次阅读" className="control" min={.0001} max={10000} step={.0001} value={r.fetchRate||''} onChange={e=>change({fetchRate:Number(e.target.value)})}/></Field>
+        <Field label="每次搜索（元）"><input type="number" aria-label="每次搜索" className="control" min={.005} max={10000} step={.0001} value={r.searchRate||''} onChange={e=>change({searchRate:Number(e.target.value)})}/></Field>
+        <Field label="每次阅读（元）"><input type="number" aria-label="每次阅读" className="control" min={.005} max={10000} step={.0001} value={r.fetchRate||''} onChange={e=>change({fetchRate:Number(e.target.value)})}/></Field>
       </div>
-      <small>本次检索与阅读最多预估 ¥{money(r.searchRate*limit.rounds+r.fetchRate*limit.reads)}。另计 DeepSeek 模型用量。</small>
+      <small>本次检索与阅读最多预估 ¥{money(r.searchRate*limit.rounds+r.fetchRate*limit.reads)}。模型调用按所选连接计费。</small>
     </details>
   </>
 }
 export function Connection({conn}:{conn:ReturnType<typeof useConnection>}){
   const {state:s}=useApp(),{content,tools,recheck}=conn
   return <div className="mk-connection">
-    <h3><Globe2 size={16}/> DeepSeek Flash · Harness 联网研究</h3>
+    <h3><Globe2 size={16}/> 网页搜索与阅读</h3>
     {content}
     {tools&&(tools.source==='未配置'||tools.temporary)&&(s.space==='demo'&&s.companyExists?<Note tone="warn">请切换到正式空间使用联网研究。</Note>:
       <ApiConnection temporary={!!tools.temporary} recheck={recheck}/>)}
@@ -90,12 +92,17 @@ function buildSeed(seed:MarketPoint,settings:MarketSettings):MarketRequest{
 }
 export function MarketResearch(){
   const {state:s,query,go,show,refresh}=useApp(),task=useBusy()
-  const config=s.marketConfig[0],settings=config.settings
+  const defaults=useDefaultsFor('market')
+  const config=s.marketConfig[0],settings={...config.settings,depth:defaults.depth,budget:defaults.budget}
   const old=s.marketJobs.find(j=>!j.restricted&&j.id===query.get('rerun'))
   const seed=s.marketPoints.find(p=>p.id===(old?.request.seedId||query.get('seed')))
   const [r,set]=useState<MarketRequest>(()=>old?{...old.request,includeHypotheses:old.request.includeHypotheses??true,mode:marketMode(old.request),provider:'deepseek',seedId:s.marketPoints.some(p=>p.id===old.request.seedId)?old.request.seedId:'',
     categories:[...new Set(old.request.categories.map(c=>old.version===2?c:updatedCategory(c)))].filter(c=>config.groups.some(g=>g.name===c))}:seed?buildSeed(seed,settings):blankMarketRequest(settings))
   const [paid,agree]=useState(false),conn=useConnection(true)
+  const model=useExecution(old?.request.execution?.profile||defaults.profile,true)
+  useEffect(()=>agree(false),[model.execution?.signature])
+  const connected={...conn,recheck:()=>{agree(false);conn.recheck();model.recheck()}}
+  const invalid=!model.execution||!conn.ok||r.budget<r.searchRate+r.fetchRate-1e-8||r.budget>10000||r.fetchRate<.005||r.searchRate<.005
   const working=s.marketJobs.find(activeJob)
   const agent=s.agents.find(a=>a.id==='insight-planner')
   const patch=(fields:Partial<MarketRequest>)=>{set(prev=>({...prev,...fields}));agree(false)}
@@ -105,7 +112,7 @@ export function MarketResearch(){
   const today=s.marketPoints.filter(p=>!p.archived&&!p.ignored&&p.origin!=='演示示例'&&dayKey(p.createdAt)===dayKey(s.now))
   const unavailable=!settings.webEnabled||!agent?.enabled||marketSkillNames.some(n=>!s.skills.some(k=>k.title===n&&k.enabled&&agent.skills.includes(k.id)))
   const start=()=>task.run(async()=>{
-    const {id}=await api<{id:string}>('market/run',{request:r,paid,previousId:old?.id})
+    const {id}=await api<{id:string}>('market/run',{request:{...r,execution:model.execution},paid,previousId:old?.id})
     agree(false);await refresh();show({type:'marketTask',id})
   })
   const chooseMode=(mode:MarketRequest['mode'])=>{
@@ -130,7 +137,7 @@ export function MarketResearch(){
           <ResearchOptions r={r} patch={patch} check={check}/>
         </>}
         {!custom&&!guided&&<><div className="mk-flow">
-          <h3>本轮研究路径</h3>
+          <h3>自主研究重点</h3>
           {[
             ['自主选题','结合企业业务、商品结构、客户群体和 '+s.marketPoints.filter(p=>!p.ignored&&!p.archived&&p.origin!=='演示示例').length+' 条已有需求，兼顾日常成交和低频高价值需求。'],
             ['联网寻找依据','查找买家经历与公开交易，也可参考腕表、白酒、豪车等高端消费研究。跨行业推理只作为待验证假设。'],
@@ -161,7 +168,8 @@ export function MarketResearch(){
       </section>
     </div>
     <section className="box mk-panel mk-config">
-      <SectionHead title="本次设置"><Button variant="text" icon={Settings2} onClick={()=>go('insight',{tab:'agent'})}>默认配置</Button></SectionHead>
+      <SectionHead title="本次设置"><Button variant="text" icon={Settings2} onClick={()=>go('settings',{tab:'ai'})}>AI 执行设置</Button></SectionHead>
+      <ModelField model={model} depth={r.depth} onChange={()=>agree(false)}/>
       <RunFields r={r} change={patch} leads={<div className="mk-output">
         <div className="row-between"><strong>允许独立推演 AI 假设</strong>
           <Toggle label="允许独立推演 AI 假设" value={allow} disabled={originalOnly(r)} onChange={includeHypotheses=>patch({includeHypotheses})}/>
@@ -170,14 +178,16 @@ export function MarketResearch(){
           originalOnly(r)?'已按研究要求限定为有原文的线索。':'仅收录有原文依据的线索，可能没有新增。'}</p>
         <small>今日新增 {today.length} 条 · 其中 AI 假设 {today.filter(p=>p.origin==='AI 假设').length} 条</small>
       </div>}/>
-      <Connection conn={conn}/>
+      <Connection conn={connected}/>
       {s.space==='demo'&&<small>演示空间使用样例库存。联网时会实际检索公开网页，结果只保存在本空间。</small>}
       {unavailable&&<Note tone="warn">岗位、技能或联网已停用，请到「数字员工」中启用。</Note>}
       {issue&&<Note tone="warn">{policyMessages[issue]}</Note>}
-      <label className="mk-consent"><input type="checkbox" disabled={!!issue} checked={paid} onChange={e=>agree(e.target.checked)}/>同意本次调用 DeepSeek 联网服务可能产生的费用{allow?'，含假设推演和复核':'，含复核'}</label>
+      <small>所选模型将处理企业资料、商品概况、研究任务与脱敏历史记录。检索词及入选网址将交由 DeepSeek 或授权浏览器处理。</small>
+      {invalid&&model.execution&&conn.ok&&<Note tone="warn">搜索和阅读单价各不低于 ¥0.005，预算需覆盖两者，最高 ¥10000。</Note>}
+      <label className="mk-consent"><input type="checkbox" disabled={!!issue||invalid||unavailable} checked={paid} onChange={e=>agree(e.target.checked)}/>同意使用 {connections[model.profile]} 及联网服务，按本次预算运行{allow?'，含假设推演和复核':'，含复核'}</label>
       <ErrorText text={task.error}/>
       {working?<Button icon={History} onClick={()=>show({type:'marketTask',id:working.id})}>查看正在运行的任务</Button>:
-        <Button icon={Play} variant="primary" busy={task.busy} disabled={!!issue||!paid||!conn.ok||unavailable||custom&&!r.focus.trim()||!r.budget||!r.searchRate||!r.fetchRate} onClick={start}>开始研究</Button>}
+        <Button icon={Play} variant="primary" busy={task.busy} disabled={!!issue||!paid||invalid||unavailable||custom&&!r.focus.trim()||!r.budget||!r.searchRate||!r.fetchRate} onClick={start}>开始研究</Button>}
     </section>
   </div>
 }
@@ -200,7 +210,8 @@ export function MarketAgent(){
   const {state:s,show,go,act,toast,refresh}=useApp()
   const agent=s.agents.find(a=>a.id==='insight-planner')!
   const [config]=useState(s.marketConfig[0]),[at]=useState(agent.updatedAt)
-  const [settings,set]=useState(config.settings||marketDefaults)
+  const defaults=useDefaultsFor('market')
+  const [settings,set]=useState({...config.settings||marketDefaults,depth:defaults.depth,budget:defaults.budget})
   const [enabled,toggle]=useState(agent.enabled),[instructions,edit]=useState(agent.instructions)
   const conn=useConnection(true),task=useBusy()
   const [preview,update]=useState<MarketContext>(),[error,warn]=useState('')
@@ -256,10 +267,14 @@ export function MarketAgent(){
     <section className="box mk-panel mk-config">
       <SectionHead title="默认研究设置"/>
       <div className="row-between"><strong>Harness 联网搜索</strong><Toggle label="启用联网搜索" value={settings.webEnabled} onChange={webEnabled=>change({webEnabled})}/></div>
-      <RunFields r={settings} change={change}/>
+      <div className="hx-report">
+        <strong>{connections[defaults.profile]} · {defaults.depth} · ¥{money(defaults.budget)}</strong>
+        <Button variant="text" icon={Settings2} onClick={()=>go('settings',{tab:'ai'})}>调整模型、深度与预算</Button>
+      </div>
+      <RunFields r={settings} change={change} webOnly/>
       <Connection conn={conn}/>
       <ErrorText text={task.error}/>
-      <Button variant="primary" busy={task.busy} disabled={!instructions.trim()||!settings.budget||!settings.searchRate||!settings.fetchRate} onClick={save}>保存研究设置</Button>
+      <Button variant="primary" busy={task.busy} disabled={!instructions.trim()||settings.searchRate<.005||settings.fetchRate<.005} onClick={save}>保存研究设置</Button>
     </section>
   </div>
 }

@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {executionSchema} from './harness/config.ts'
 import {customerIssue,policyMessages} from '../shared/customerPolicy.ts'
 import {blankAsset,dayKey,DAY,isAdmin} from '../shared/model.ts'
 import type {Asset,Base} from '../shared/model.ts'
@@ -17,7 +18,8 @@ const tags=unique(required(32),20)
 const purpose=z.union([z.enum(purposes),z.literal('')])
 const dateKey=(s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&dayKey(Date.parse(s))===s
 export const requestSchema=z.object({
-  provider:z.literal('deepseek',{error:'工作台仅使用 DeepSeek，请刷新后重试。'}).default('deepseek'),
+  execution:executionSchema.optional(),
+  provider:z.literal('deepseek',{error:'旧任务的联网服务不兼容，请重新选择执行设置。网页服务仅支持 DeepSeek。'}).default('deepseek'),
   channel:z.enum(['think','web']),mode:z.union([z.enum(thinkModes),z.enum(webModes)]),
   partnerIds:unique(id,3).optional(),autoSeed:z.boolean().optional(),part:z.enum(rewriteParts).optional(),
   audience:str(60),purpose,categories:tags,focus:str(800),subject:str(240),seedId:str(64),product:z.enum(productModes),

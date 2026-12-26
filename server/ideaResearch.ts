@@ -54,7 +54,7 @@ export function prepareIdea(db:Store,job:IdeaJob){
   const categories=categoriesFor(db.find('ideaConfig','categories')?.custom)
   return {knowledge,agent,skills,ideas,seed,parents,products,required,inventory:inventory.length,contextVersion,categories}
 }
-type Preparation=ReturnType<typeof prepareIdea>
+export type Preparation=ReturnType<typeof prepareIdea>
 const norm=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
 const grams=(s:string)=>{const t=norm(s);return new Set(Array.from({length:Math.max(0,t.length-1)},(_,i)=>t.slice(i,i+2)))}
 function similarity(a:string,b:string){
@@ -63,7 +63,7 @@ function similarity(a:string,b:string){
   return 2*[...x].filter(v=>y.has(v)).length/(x.size+y.size)
 }
 const oneLine=publicLine
-const promptText=(a:Asset)=>[oneLine(a.title),oneLine(a.description,100),oneLine(creativeOf(a).brief?.action||creativeOf(a).hook,70)].filter(Boolean).join('｜')
+export const promptText=(a:Asset)=>[oneLine(a.title),oneLine(a.description,100),oneLine(creativeOf(a).brief?.action||creativeOf(a).hook,70)].filter(Boolean).join('｜')
 function counts(items:string[]){
   const map=new Map<string,number>()
   for(const s of items.filter(Boolean))map.set(s,(map.get(s)||0)+1)
@@ -76,7 +76,7 @@ function distribution(ideas:Asset[]){
 }
 
 const sentence=z.string().trim().min(3).max(220)
-function proposalSchema(p:Preparation,r:IdeaRequest,pages:Source[],max:number){
+export function ideaFields(p:Preparation,r:IdeaRequest){
   const categories=r.categories.length?r.categories:p.categories
   const code=(values:string[])=>z.enum(values as [string,...string[]])
   const core={
@@ -92,6 +92,10 @@ function proposalSchema(p:Preparation,r:IdeaRequest,pages:Source[],max:number){
     products:p.products.length?z.array(code(p.products.map(x=>x.ref))).min(p.required?1:0).max(3):z.array(z.string()).max(0),
     suggestion:z.string().max(24).optional()
   }
+  return {core,code}
+}
+export function proposalSchema(p:Preparation,r:IdeaRequest,pages:Source[],max:number){
+  const {core,code}=ideaFields(p,r)
   const choice=pages.length?z.object({...core,references:z.array(code(pages.map(x=>x.ref))).min(1).max(2),finding:sentence,transfer:sentence}):
     z.object({...core,foundation:p.required?z.literal('商品标价'):z.enum(['自主构思','假设预算','虚构情景','商品标价'])})
   return z.object({ideas:z.array(choice).max(max)})
@@ -114,7 +118,7 @@ function planningContext(p:Preparation){
     商品样本:p.products.map(x=>[x.ref,x.info])
   }
 }
-function buildBrief(p:Preparation,ctx:RunContext,pages:Source[],recent:Asset[],max:number){
+export function buildBrief(p:Preparation,ctx:RunContext,pages:Source[],recent:Asset[],max:number){
   const {job}=ctx,r=job.request,seed=p.seed&&creativeOf(p.seed)
   return {
     ...planningContext(p),目标客户可选值:audiences,营销目的可选值:purposes,任务:{模式:r.mode,客群:r.audience||'继承企业目标客户',目的:r.purpose||'按选题判断，可留空',创新程度:r.novelty,
@@ -130,7 +134,7 @@ function buildBrief(p:Preparation,ctx:RunContext,pages:Source[],recent:Asset[],m
     网页正文:pages.map(x=>[x.ref,x.title,x.published||'发布日期未明',x.excerpt])
   }
 }
-function authorGuide(r:IdeaRequest){
+export function authorGuide(r:IdeaRequest){
   const web=r.channel==='web'
   return [
     '你是美号网创意总监兼新闻编辑。只提炼 L1 手机靓号创意营销点。重点找让有购买能力的人停下来、好奇、共鸣、表达立场或产生选号兴趣的内容。无需人物痛点、客户咨询流程、策划执行、口播和脚本。',
@@ -202,7 +206,7 @@ async function editBatch(ctx:RunContext,p:Preparation,ideas:Proposal[]){
   })
 }
 
-function toDraft(x:Proposal,ctx:RunContext,p:Preparation,pages:Source[]):Asset|string{
+export function toDraft(x:Proposal,ctx:RunContext,p:Preparation,pages:Source[]):Asset|string{
   const {job}=ctx,r=job.request
   const items=p.products.filter(y=>x.products.includes(y.ref))
   const sources='references' in x?pages.filter(y=>x.references.includes(y.ref)):[]
@@ -296,18 +300,7 @@ async function evaluate(ctx:RunContext,a:Asset,existing:Asset[],p:Preparation){
   const same=exactDuplicate(a,existing)
   if(same)return '与「'+oneLine(same.title)+'」重复'
   const c=a.creative!,r=ctx.job.request
-  const target=intent(a),parents=ideaParents(c)
-  const nearby=existing.filter(b=>!enrichedSeed(a,b)).map(b=>{
-    const other=creativeOf(b),candidate=intent(b)
-    const overlap=target.cues.filter(i=>candidate.cues.includes(i)).length
-    const score=Math.max(similarity(a.title,b.title),similarity(a.description,b.description),similarity(c.hook,other.hook),
-      similarity(target.title,candidate.title)*.82,similarity(target.action,candidate.action)*.9,
-      parents.includes(b.id)?1:ideaParents(other).some(id=>parents.includes(id))?.48:0,
-      overlap?Math.min(.64,overlap*.17):0,
-      c.categories.some(k=>other.categories.includes(k))?.19:0,c.mechanism===other.mechanism?.28:0,
-      c.products.some(x=>other.products.some(y=>y.id===x.id))?.25:0)
-    return {b,score}
-  }).filter(x=>x.score>=.12).sort((a,b)=>b.score-a.score).slice(0,6)
+  const nearby=nearbyIdeas(a,existing)
   const result=await ask(ctx,z.object({same:z.number().int().min(0).max(nearby.length),...dualSchema,
     reject:z.boolean(),reason:sentence}),{
     purpose:'review',temperature:.12,tokens:560,
@@ -325,6 +318,28 @@ async function evaluate(ctx:RunContext,a:Asset,existing:Asset[],p:Preparation){
       商品依据:p.products.filter(x=>c.products.some(y=>x.id===y.id)).map(x=>x.info),
       对照:nearby.map(({b},i)=>[i+1,promptText(b)])}
   })
+  return rateIdea(a,ctx.job,p,nearby,result)
+}
+
+export function nearbyIdeas(a:Asset,existing:Asset[]){
+  const c=a.creative!
+  const target=intent(a),parents=ideaParents(c)
+  return existing.filter(b=>!enrichedSeed(a,b)).map(b=>{
+    const other=creativeOf(b),candidate=intent(b)
+    const overlap=target.cues.filter(i=>candidate.cues.includes(i)).length
+    const score=Math.max(similarity(a.title,b.title),similarity(a.description,b.description),similarity(c.hook,other.hook),
+      similarity(target.title,candidate.title)*.82,similarity(target.action,candidate.action)*.9,
+      parents.includes(b.id)?1:ideaParents(other).some(id=>parents.includes(id))?.48:0,
+      overlap?Math.min(.64,overlap*.17):0,
+      c.categories.some(k=>other.categories.includes(k))?.19:0,c.mechanism===other.mechanism?.28:0,
+      c.products.some(x=>other.products.some(y=>y.id===x.id))?.25:0)
+    return {b,score}
+  }).filter(x=>x.score>=.12).sort((a,b)=>b.score-a.score).slice(0,6)
+}
+export const ratingSchema=z.object({same:z.number().int().min(0).max(6),...dualSchema,reject:z.boolean(),reason:sentence})
+export function rateIdea(a:Asset,job:IdeaJob,p:Preparation,nearby:ReturnType<typeof nearbyIdeas>,result:z.output<typeof ratingSchema>){
+  const c=a.creative!,r=job.request
+  if(result.same>nearby.length)return '相似创意编号无效'
   const issue=publicRisk(result.reason+result.expression)
   if(issue)return issue
   if(result.same)return '与「'+oneLine(nearby[result.same-1].b.title)+'」近似 · '+oneLine(result.reason)
@@ -334,17 +349,33 @@ async function evaluate(ctx:RunContext,a:Asset,existing:Asset[],p:Preparation){
   Object.assign(c,{score,audit,scores:undefined,grade:result.reject?'不建议采用':grade,reason:oneLine(result.reason,220)})
   if(c.grade==='不建议采用')return c.reason
   a.value=grade==='优先推荐'?'高':grade==='推荐保留'?'中':'低'
-  a.state=ctx.job.review||grade==='建议优化'||c.dependency==='待匹配商品'||c.needsDate?'paused':'active'
+  a.state=job.review||grade==='建议优化'||c.dependency==='待匹配商品'||c.needsDate?'paused':'active'
   return ''
 }
 
 // Expression changes are proposals. The source only changes after the administrator
 // has compared the two versions, and only if the saved source version is current.
+export const rewriteSchema=z.object({title:z.string().trim().min(2).max(100),description:z.string().trim().min(6).max(380),brief:briefSchema})
+export function prepareRevision(ctx:RunContext,p:Preparation,result:z.output<typeof rewriteSchema>){
+  const {job}=ctx,r=job.request,a=p.seed!,c=creativeOf(a),part=r.part||'标题与正文'
+  const title=part==='仅正文'?a.title:result.title
+  const body=part==='仅标题'?a.description:result.description
+  const brief={...result.brief,concept:c.brief?.concept||result.brief.concept,contributions:c.brief?.contributions||[]}
+  const meta:Creative={...c,brief,foundation:c.foundation||(p.products.length?'商品标价':/如果|假设|假如|情景|设想/.test(body+title)?'假设预算':'自主构思')}
+  const draft={...a,title,description:body,creative:meta}
+  const web=!!meta.sources.length
+  const issue=cardIssue(title,body,brief,[a],r)||contentIssue(title,body,meta,{...r,channel:web?'web':'think'},p.products)
+  const unsafe=!!publicRisk(title+' '+body)
+  const record={title:unsafe?'已拦截的候选':publicLine(title,100),description:unsafe?'':publicLine(body,380),hook:'',value:'',
+    grade:c.grade,reason:'',refs:p.products.map(v=>v.ref),result:'审核中'}
+  const reason=issue||(title===a.title&&body===a.description?'标题与正文均未变化':'')
+  return {draft,web,record,reason}
+}
 async function reviseCard(ctx:RunContext,p:Preparation){
   const {job,event}=ctx,r=job.request,a=p.seed!,c=creativeOf(a),trace=job.trace!
   const part=r.part||'标题与正文'
   event('保留构思','改写'+part+'，不新增创意。')
-  const result=await ask(ctx,z.object({title:z.string().trim().min(2).max(100),description:z.string().trim().min(6).max(380),brief:briefSchema}),{
+  const result=await ask(ctx,rewriteSchema,{
     purpose:'rewrite',tokens:930,temperature:.55,
     system:'你是手机靓号营销编辑。本次只改写'+part+'，保持原意、情节、互动、限定条件及事实。沿用已有商品与依据，不扩写具体数字与新闻，不冒充成交。'+
       expressionGuide+excludedGuide+'仅返回约定的三个字段。只改一项时原样返回另一项。原始构思要保留栏目名和原玩法。',
@@ -352,18 +383,11 @@ async function reviseCard(ctx:RunContext,p:Preparation){
       正文:oneLine(a.description,800),原始灵感:oneLine(c.brief?.concept||c.note||a.topic||a.title,300),看点:oneLine(c.hook),
       反馈:c.feedback.slice(0,4).map(x=>oneLine(x.text)),要求:oneLine(r.focus,360),现有商品:p.products.map(x=>x.info),
       已核引句:c.sources.map(s=>oneLine(s.quote||'',220))}})
-  const title=part==='仅正文'?a.title:result.title
-  const body=part==='仅标题'?a.description:result.description
-  const brief={...result.brief,concept:c.brief?.concept||result.brief.concept,contributions:c.brief?.contributions||[]}
-  const meta:Creative={...c,brief,foundation:c.foundation||(p.products.length?'商品标价':/如果|假设|假如|情景|设想/.test(body+title)?'假设预算':'自主构思')}
-  const draft:Asset={...a,title,description:body,creative:meta}
-  const web=!!meta.sources.length
-  const issue=cardIssue(title,body,brief,[a],r)||contentIssue(title,body,meta,{...r,channel:web?'web':'think'},p.products)
-  const unsafe=!!publicRisk(title+' '+body)
-  const record={title:unsafe?'已拦截的候选':publicLine(title,100),description:unsafe?'':publicLine(body,380),hook:'',value:'',
-    grade:c.grade,reason:'',refs:p.products.map(v=>v.ref),result:'审核中'}
+  const {draft,web,record,reason:issue}=prepareRevision(ctx,p,result)
   trace.candidates!.push(record)
-  let reason=issue||(title===a.title&&body===a.description?'标题与正文均未变化':'')
+  const {title,description:body,creative:meta}=draft
+  const brief=meta.brief!
+  let reason=issue
   if(!reason)reason=await evaluate(ctx,draft,[],p)
   if(!reason&&web){
     trace.pages=meta.sources
@@ -380,6 +404,17 @@ async function reviseCard(ctx:RunContext,p:Preparation){
   event('生成对照','原创意未变，请比较后选择是否采用。')
 }
 
+export function ideaPriorPages(db:Store,job:IdeaJob){
+  const r=job.request
+  const previous=job.previousId?db.find('ideaJobs',job.previousId)?.trace:undefined
+  const prior=previous?.pages.map(p=>p.url)||[]
+  if(r.channel==='web'&&!/^https?:/i.test(r.subject)){
+    const recent=db.db.prepare("SELECT json_extract(payload,'$.trace.pages') pages FROM objects WHERE collection='ideaJobs' AND id<>? AND json_extract(payload,'$.request.channel')='web' AND json_extract(payload,'$.request.mode')=? AND json_extract(payload,'$.request.subject')=? AND json_extract(payload,'$.status')='done' AND (json_array_length(payload,'$.resultIds')>0 OR json_extract(payload,'$.supply') IS NOT NULL OR json_extract(payload,'$.request.mode')='自主研究') ORDER BY rowid DESC LIMIT 8").all(job.id,r.mode,r.subject)
+    for(const row of recent)if(row.pages)for(const page of JSON.parse(String(row.pages)) as Source[])prior.push(page.url)
+  }
+  return {previous,prior:new Set(prior)}
+}
+
 export async function researchIdeas(db:Store,ctx:RunContext){
   const {job,tools,signal,event}=ctx,r=job.request,trace=job.trace!
   const p=prepareIdea(db,job)
@@ -391,18 +426,13 @@ export async function researchIdeas(db:Store,ctx:RunContext){
   event('检查创意分布','近期主题 '+(brief.最近四十条.分类.join('、')||'暂无')+' · 价格带 '+(brief.最近四十条.价格带.join('、')||'暂无记录'))
   await tools.ready()
   signal.throwIfAborted()
-  const previous=job.previousId?db.find('ideaJobs',job.previousId)?.trace:undefined
-  const prior=previous?.pages.map(p=>p.url)||[]
-  if(r.channel==='web'&&!/^https?:/i.test(r.subject)){
-    const recent=db.db.prepare("SELECT json_extract(payload,'$.trace.pages') pages FROM objects WHERE collection='ideaJobs' AND id<>? AND json_extract(payload,'$.request.channel')='web' AND json_extract(payload,'$.request.mode')=? AND json_extract(payload,'$.request.subject')=? AND json_extract(payload,'$.status')='done' AND (json_array_length(payload,'$.resultIds')>0 OR json_extract(payload,'$.supply') IS NOT NULL OR json_extract(payload,'$.request.mode')='自主研究') ORDER BY rowid DESC LIMIT 8").all(job.id,r.mode,r.subject)
-    for(const row of recent)if(row.pages)for(const page of JSON.parse(String(row.pages)) as Source[])prior.push(page.url)
-  }
+  const {prior}=ideaPriorPages(db,job)
   if(r.mode==='营销改写'){
     await reviseCard(ctx,p)
     return {saved:[],contextVersion:p.contextVersion}
   }
   const seed=p.seed?oneLine(p.seed.title,90)+(p.seed.creative?.link?' '+new URL(p.seed.creative.link).hostname:''):''
-  const pages=r.channel==='web'?await investigate(ctx,seed,[...new Set(prior)],{
+  const pages=r.channel==='web'?await investigate(ctx,seed,[...prior],{
     企业:brief.企业,已有分布:brief.最近四十条,商品概况:counts(p.products.map(x=>x.band)),近期反馈:brief.近期反馈.slice(0,3)
   }):[]
   const limit=r.count||(r.mode==='完善灵感'?1:3)

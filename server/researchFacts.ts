@@ -8,7 +8,8 @@ import {ensure} from './database.ts'
 import {buyerReference,researchPriceLabel} from '../shared/buyerFit.ts'
 
 export function redact(text:string){
-  return text.replace(/1(?:[\s-]*\d){10}/g,'[号码已隐藏]')
+  return text.replace(/[０-９]/g,d=>d.normalize('NFKC')).replace(/1(?:[\s·-]*\d){10}/g,'[号码已隐藏]')
+    .replace(/sk-[\w.-]{6,}|[\w.-]+@[\w.-]+\.\w+|\d{17}[\dXx]/gi,'[隐去]')
     .replace(/[^，。；\n]*(?:底价|结算|成本价|回收成本|回收价|收购价|拿货价|渠道价|供货价|采购价|进货价|佣金|利润|毛利|身份证|微信号)[^，。；\n]*/g,'')
 }
 function identity(a:Asset){

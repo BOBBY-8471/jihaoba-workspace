@@ -29,6 +29,7 @@
 .breadcrumbs>svg{color:#b2bac4}
 .breadcrumbs strong{font-weight:550;font-size:13.5px;color:#303c4a}
 .breadcrumbs>i,.tools>i{height:19px;width:1px;background:var(--line);margin:0 4px 0 0}
+.breadcrumbs .harness-badge{font:600 11px/18px system-ui,sans-serif;letter-spacing:.02em;padding:1px 6px;border-radius:5px;background:var(--light-brand);color:var(--dark)}
 .breadcrumbs .demo-badge{font-weight:450;color:#7e8997;font-size:11px;line-height:18px;padding:1px 6px;background:#f3f5f7;border-radius:5px}
 .breadcrumbs .demo-badge:hover{color:var(--dark);background:var(--light-brand)}
 .tools{gap:9px}

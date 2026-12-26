@@ -71,6 +71,7 @@ export function Shell({children}:{children:ReactNode}){
           <IconButton className="desktop-collapse" icon={PanelLeft} label={collapsed?'展开侧栏':'收起侧栏'} onClick={()=>{localStorage.setItem('jhb.nav',collapsed?'0':'1');set(!collapsed)}}/>
           {admin?<IconButton className="mobile-nav" label="打开导航" icon={Menu} onClick={()=>setOpen(true)}/>:<button className="staff-brand" onClick={()=>go('home')}><Brand/></button>}
           <i/><span>{group}</span><ChevronRight size={14}/><strong>{!admin&&page==='home'?'首页':titles[page]}</strong>
+          <span className="harness-badge">Harness</span>
           {s.space==='demo'&&<button className="demo-badge" type="button" title="演示空间 · 切换账号或启用正式空间" onClick={()=>show({type:'loginAs'})}>演示空间</button>}
         </div>
         <div className="tools">

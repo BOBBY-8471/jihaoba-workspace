@@ -22,6 +22,9 @@ import type { Session } from './database.ts'
 import { act, getFile, snapshot } from './service.ts'
 import { localRunner } from './production.ts'
 import {registerResearch} from './researchRoutes.ts'
+import {createHarness} from './harness/runtime.ts'
+import type {RuntimeOptions} from './harness/runtime.ts'
+import {productRunner} from './harness/product.ts'
 import type {Generator} from './productResearch.ts'
 import {createKeyStore} from './ideaWebKeys.ts'
 import { seedDemo,createCompany,demoIdentities } from './seed.ts'
@@ -42,13 +45,14 @@ type AppOptions={
   data?:string;dev?:boolean;delay?:number;seedTime?:number;clientDirectory?:string
   researchGenerator?:Generator;creativeTools?:typeof ideaTools;keyFactory?:()=>ReturnType<typeof createKeyStore>
   creativePreview?:boolean;marketPreview?:boolean
+  harness?:RuntimeOptions|false
 }
 export async function createApp({
-  data=DATA,dev=false,delay=4500,seedTime=Date.now(),researchGenerator,creativeTools=ideaTools,
+  data=DATA,harness={},dev=false,delay=4500,seedTime=Date.now(),researchGenerator,creativeTools=ideaTools,
   creativePreview=false,marketPreview=false,clientDirectory='dist',
-  keyFactory=()=>createKeyStore(creativePreview||marketPreview?null:undefined)
+  keyFactory=()=>createKeyStore(creativePreview||marketPreview?null:'')
 }:AppOptions={}){
-  const cookie=marketPreview?'mh_market_preview':creativePreview?'mh_creative_preview':'jhb_session'
+  const cookie=marketPreview?'mh_h_market_preview':creativePreview?'mh_h_creative_preview':'jhb_harness_session'
   const demo=new Store('demo',data),company=new Store('company',data)
   if(!demo.initialized)seedDemo(demo,seedTime)
   upgradeStudio(demo,seedTime)
@@ -65,8 +69,10 @@ export async function createApp({
   seedMarketExamples(demo,seedTime)
   const app=express()
   const stop=localRunner([demo,company],delay)
-  const ideas=ideaRunner([demo,company],creativeTools,creativePreview,keyFactory)
-  const market=marketRunner([demo,company],ideas)
+  const runtime=harness===false?undefined:createHarness([demo,company],keyFactory,harness)
+  const products=runtime&&productRunner([demo,company],runtime)
+  const ideas=ideaRunner([demo,company],creativeTools,creativePreview,keyFactory,runtime)
+  const market=marketRunner([demo,company],ideas,runtime)
   app.disable('x-powered-by')
   app.disable('etag')
   app.use((req,res,next)=>{
@@ -106,8 +112,8 @@ export async function createApp({
       .filter(m=>m.enabled&&demoIdentities.some(d=>d[1]===m.account))
       .map(({name,account,photo,roles})=>({name,account,photo,roles}))}
   }
-  api.get('/health',(_,res)=>res.json({app:'jihaoba-workbench',ok:true,productL1:3,deepSeekOnly:true,creativeL1:2,marketL1:2,creativePreview,marketPreview}))
-  registerResearch(api,auth,company,ideas.keysFor,researchGenerator)
+  api.get('/health',(_,res)=>res.json({app:'jihaoba-workbench',ok:true,harness:"codex-cli",productL1:4,deepSeekOnly:false,creativeL1:2,marketL1:2,creativePreview,marketPreview}))
+  registerResearch(api,auth,company,ideas.keysFor,researchGenerator,runtime,products)
   api.post('/ideas/connection',async(req,res,next)=>{
     try{
       const {db,s}=auth(req)
@@ -121,6 +127,7 @@ export async function createApp({
       const input=z.discriminatedUnion('action',[z.object({action:z.literal('connect'),key:z.string().max(255)}),z.object({action:z.literal('disconnect')})]).parse(req.body)
       if(input.action==='disconnect'){
         ensure(ideas.temporary(db),'当前没有临时连接。',409)
+        products?.disconnect(db)
         market.disconnect(db)
         ideas.disconnect(db)
       }
@@ -212,8 +219,9 @@ export async function createApp({
     const {db,s}=resolve(req)
     ensure(!s||isAdmin(s.member),'请使用管理员账号创建正式空间',403)
     const admin=createCompany(company,fields)
+    products?.disconnect(demo,true)
     market.disconnect(demo)
-    ideas.disconnect(demo)
+    ideas.disconnect(demo,true)
     if(s)db.logout(s.key)
     res.cookie(cookie,company.issue(admin),opts).json({ok:true})
   })
@@ -248,7 +256,16 @@ export async function createApp({
   })
   api.post('/do/:action',(req,res)=>{
     const {db,s}=auth(req)
-    const result=db.write(()=>act(db,s,req.params.action,req.body))
+    const result=db.write(()=>{
+      const saved=act(db,s,req.params.action,req.body)
+      if(runtime&&req.params.action==='ideaSchedule'&&'id' in saved&&saved.id){
+        const plan=db.need('ideaSchedules',saved.id)
+        if(plan.enabled)runtime.approve(db,plan.request,plan.request.channel==='web'||plan.supply?.strategies.includes('外部灵感研究'))
+      }
+      return saved
+    })
+    // Only interrupt the old revision once the new schedule has committed.
+    if(runtime&&['ideaSchedule','deleteIdeaSchedule'].includes(req.params.action))ideas.stopChangedSchedules(db)
     res.json(result)
   })
   api.post('/upload/:scope',(req,res,next)=>{
@@ -307,6 +324,6 @@ export async function createApp({
     console.error(err)
     res.status(500).json({error:'保存失败，请检查本机服务和磁盘空间后重试'})
   })
-  return {app,company,demo,ideas,market,close:()=>{market.close();ideas.close();stop();demo.close();company.close();void vite?.close()}}
+  return {app,company,demo,ideas,market,products,runtime,close:()=>{products?.close();market.close();ideas.close();stop();demo.close();company.close();void vite?.close()}}
 }
 

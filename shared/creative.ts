@@ -32,7 +32,8 @@ export type Grade=typeof grades[number]
 export type Dependency=typeof dependencies[number]
 export type Purpose=typeof purposes[number]
 export type IdeaRequest={
-  // 'local' only occurs in historical tasks. New submissions must use DeepSeek.
+  // provider marks the legacy web service. The approved CLI connection is frozen in execution.
+  execution?:import('./harness.ts').Execution
   provider:'local'|'deepseek'
   channel:'think'|'web'; mode:typeof webModes[number]|typeof thinkModes[number]
   partnerIds?:string[];autoSeed?:boolean;part?:typeof rewriteParts[number]
@@ -150,9 +151,10 @@ export type IdeaTrace={
   saved:{id:string;title:string;reason:string}[]
 }
 export type IdeaJob=Base & {
+  run?:import('./harness.ts').RunInfo
   request:IdeaRequest; origin:Origin; status:JobStatus; step:string; startedAt:number; endedAt:number; error:string
   supply?:SupplyRound;revision?:RevisionDraft;chosen?:string[];auto?:boolean
-  scheduleId:string; review:boolean; previousId:string; resultIds:string[]; model:string
+  scheduleId:string; scheduleRevision?:string;review:boolean; previousId:string; resultIds:string[]; model:string
   inputTokens:number; outputTokens:number; searches:number; reads:number; estimate:number; modelCost:number
   trace?:IdeaTrace
 }

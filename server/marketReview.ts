@@ -10,15 +10,15 @@ import type {Recall} from './marketMemory.ts'
 import {highValueBlocker,serviceEvidenceOnly,serviceIssue} from './marketStrategy.ts'
 
 export type Candidate={point:MarketPoint;preferred:string;refs:string[]}
-type Reviewed=Candidate&{entry:ReviewEntry;target?:MarketPoint}
+export type Reviewed=Candidate&{entry:ReviewEntry;target?:MarketPoint}
 const score=z.number().int().min(0).max(100)
 const note=z.string().trim().min(2).max(190)
-const check=z.object({
+export const reviewCheck=z.object({
   code:z.string().max(8),kind:z.enum(findings),target:z.string().max(8),valid:z.boolean(),
   novelty:score,usability:score,reason:note,
   evidence:z.array(z.object({ref:z.string().max(12),relation:z.enum(relations),fresh:z.boolean(),reason:note})).max(6)
 })
-const reviewRules=[
+export const reviewRules=[
   '作为独立复核员，逐一审查本轮所有手机靓号候选，按 C1、C2 顺序各返回一条 reviews。先比较它和所有历史 H、同批 C 的真实购买决定，再独立核对它自己的每个引用。既有内容是待比较的假设，不是事实。',
   '新增核心需求是旧库缺失的决策矛盾，target 填空字符串。新增细分场景必须说明哪个新限制会实质性改变旧决定、需验证什么不同的条件，target 指向最接近的 H 或前一个 C。没有上位旧题用新增核心需求。',
   '已有问题找到直接相关且独立的新事实、反例或新买家原话才是深化已有需求。只给该旧题补证，target 为 H 或前一个 C。必须支持原题中的具体判断。只增加另一种猜想、同一案例转载、标题改写或仅有相似消费心理均不算补证。',
@@ -31,7 +31,7 @@ const reviewRules=[
 
 function compactHistory(p:MarketPoint,code:string){
   const [title,audience,scene,decision,state]=historyBrief(p)
-  return {code,title,audience,scene,decision,state,依据:p.sources.slice(-2).map(s=>[plain(s.title,32),plain(s.quote,66)])}
+  return {code,title,audience,scene,decision,state,依据:p.sources.filter(s=>s.channel!=='企业真实咨询'&&s.channel!=='经营观察').slice(-2).map(s=>[plain(s.title,32),plain(s.quote,66)])}
 }
 function briefCandidate(item:Candidate,i:number,matches:string[]){
   const {point:p,refs}=item
@@ -42,7 +42,7 @@ function briefCandidate(item:Candidate,i:number,matches:string[]){
 type Validate=(fields:MarketFields,requested:boolean)=>string|undefined
 // Source URLs, original words and the card being updated are resolved locally.
 // Omitting a citation, or attaching another candidate's ref, never confirms it.
-function reviseSources(item:Candidate,row:z.output<typeof check>,entry:ReviewEntry,job:MarketJob,requested:boolean,validate:Validate){
+function reviseSources(item:Candidate,row:z.output<typeof reviewCheck>,entry:ReviewEntry,job:MarketJob,requested:boolean,validate:Validate){
   const {point:p,refs}=item
   if(!p.sources.length)return
   const kept:MarketSource[]=[],keptRefs:string[]=[]
@@ -80,6 +80,19 @@ function reviseSources(item:Candidate,row:z.output<typeof check>,entry:ReviewEnt
 export async function reviewCandidates(ctx:RunContext<MarketJob>,items:Candidate[],recall:Recall,requested:boolean,validate:Validate){
   const {job,event}=ctx,trace=job.trace!,reviewed:Reviewed[]=[]
   if(!items.length)return reviewed
+  const prepared=prepareReview(items,recall)
+  const {history,candidates,prior}=prepared
+  event('批量语义复核','同时比较 '+items.length+' 条本轮候选与 '+history.length+' 条近似旧题，逐段核实依据。')
+  const schema=z.object({reviews:z.array(reviewCheck).length(items.length)}).refine(({reviews})=>candidates.every(c=>reviews.some(v=>v.code===c.code)))
+  const {reviews}=await ask(ctx,schema,{
+    purpose:'review',temperature:.1,tokens:380+items.length*340+items.reduce((n,item)=>n+item.refs.length*135,0),
+    system:reviewRules,
+    input:{指定问题:plain(job.request.focus,1000),指定条件:marketScope(job.request),研究计划:job.plan,允许独立假设:allowHypotheses(job.request),候选:candidates,历史:prior}
+  })
+  return applyReviews(ctx,items,prepared,reviews,requested,validate)
+}
+
+export function prepareReview(items:Candidate[],recall:Recall){
   const history:MarketPoint[]=[],codes=new Map<string,string>()
   const candidates=items.map((item,i)=>{
     const matches=recall(item.point,8,item.preferred).map(p=>{
@@ -89,13 +102,13 @@ export async function reviewCandidates(ctx:RunContext<MarketJob>,items:Candidate
     return briefCandidate(item,i,matches)
   })
   const prior=history.map((p,i)=>compactHistory(p,'H'+(i+1)))
-  event('批量语义复核','同时比较 '+items.length+' 条本轮候选与 '+history.length+' 条近似旧题，逐段核实依据。')
-  const schema=z.object({reviews:z.array(check).length(items.length)}).refine(({reviews})=>candidates.every(c=>reviews.some(v=>v.code===c.code)))
-  const {reviews}=await ask(ctx,schema,{
-    purpose:'review',temperature:.1,tokens:380+items.length*340+items.reduce((n,item)=>n+item.refs.length*135,0),
-    system:reviewRules,
-    input:{指定问题:plain(job.request.focus,1000),指定条件:marketScope(job.request),研究计划:job.plan,允许独立假设:allowHypotheses(job.request),候选:candidates,历史:prior}
-  })
+  return {history,candidates,prior}
+}
+
+export function applyReviews(ctx:RunContext<MarketJob>,items:Candidate[],prepared:ReturnType<typeof prepareReview>,
+  reviews:z.output<typeof reviewCheck>[],requested:boolean,validate:Validate){
+  const {job,event}=ctx,trace=job.trace!,reviewed:Reviewed[]=[]
+  const {history,candidates}=prepared
   const resolved=new Map<string,MarketPoint>(history.map((p,i)=>['H'+(i+1),p]))
   trace.reviews=[]
   for(const [i,item] of items.entries()){

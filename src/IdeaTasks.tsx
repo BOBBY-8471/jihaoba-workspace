@@ -1,9 +1,11 @@
+import {Limits,ModelField,RunSummary,useDefaultsFor,useExecution} from './Harness'
+import {connections} from '../shared/harness'
 import {ModelBadge,useDeepSeek} from './DeepSeek'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowUpRight,CalendarClock,ChevronDown,ChevronRight,Clock3,FileSearch,Globe2,Lightbulb,LoaderCircle,Plus,RefreshCw,RotateCcw,Sparkles,Square,Trash2} from 'lucide-react'
 import {excludedConcept,expired} from '../shared/ideaLibrary'
 import {author,clock,stamp,dayKey} from '../shared/model'
-import {activeJob,audienceFocus,audiences,blankRequest,categoriesFor,depths,ideaKnowledge,ideaLimit,jobLabels,money,noveltyLevels,productModes,purposes,thinkModes,timeRanges,webLimits,webModes} from '../shared/creative'
+import {activeJob,audienceFocus,audiences,blankRequest,categoriesFor,ideaKnowledge,ideaLimit,jobLabels,money,noveltyLevels,productModes,purposes,thinkModes,timeRanges,webLimits,webModes} from '../shared/creative'
 import type {IdeaJob,IdeaRequest,IdeaSchedule} from '../shared/creative'
 import {defaultSupply,rewriteParts} from '../shared/creative'
 import {requestParents} from '../shared/ideaLibrary'
@@ -32,7 +34,7 @@ export function useConnection(web:boolean){
   return {ok:!!tools?.ok,tools,recheck,content:<div className="idea-check">
     <div className="row-between wrap">
       <ModelBadge status={tools} recheck={recheck}/>
-      {web&&tools?.ok&&<Label tone="blue" dot>联网共用此密钥</Label>}
+      {web&&tools?.ok&&<Label tone="blue" dot>网页搜索与阅读</Label>}
     </div>
     {tools&&!tools.ok&&<small>{tools.message}</small>}
   </div>}
@@ -46,7 +48,7 @@ export function ApiConnection({temporary,expanded,recheck}:{temporary:boolean;ex
     toast(temporary?'已断开临时连接':'已验证 DeepSeek 模型列表')
     recheck()
   })
-  if(temporary)return <div><div className="row-between wrap"><small>临时连接在工作台服务停止后失效。断开将终止本空间正在进行的付费研究。</small><Button variant="text" busy={task.busy} onClick={run}>断开临时连接</Button></div><ErrorText text={task.error}/></div>
+  if(temporary)return <div><div className="row-between wrap"><small>临时连接在工作台服务停止后失效。断开将终止依赖 DeepSeek 的研究，并暂停相关计划。</small><Button variant="text" busy={task.busy} onClick={run}>断开临时连接</Button></div><ErrorText text={task.error}/></div>
   return <details className="idea-connect" open={expanded}><summary>临时连接选项</summary>
     <Field label="临时连接 DeepSeek" hint="只请求官方模型列表验证连接。密钥仅在本空间服务内存中使用，服务停止后清除。">
       <div className="inline">
@@ -61,14 +63,18 @@ export function ApiConnection({temporary,expanded,recheck}:{temporary:boolean;ex
 const showDays=(xs:number[])=>xs.length===7?'每天':xs.length===5&&[1,2,3,4,5].every(x=>xs.includes(x))?'工作日':'每周'+[1,2,3,4,5,6,0].filter(d=>xs.includes(d)).map(d=>weekdays[d]).join('、')
 function useDefaults(m:Panel){
   const {state:s}=useApp()
+  const defaults=useDefaultsFor('idea')
   const [old]=useState(m.type==='ideaSchedule'?s.ideaSchedules.find(v=>v.id===m.id):undefined)
-  const [request,set]=useState<IdeaRequest>(()=>({...(old?.request??m.ideaRequest??(m.key==='supply'?{...blankRequest(),count:5,product:'无需商品' as const}:blankRequest())),provider:'deepseek'}))
+  const [request,set]=useState<IdeaRequest>(()=>{
+    const base=old?.request??m.ideaRequest??(m.key==='supply'?{...blankRequest(),count:5,product:'无需商品' as const}:blankRequest())
+    return {...base,budget:base.budget||defaults.budget,depth:old||base.execution?base.depth:defaults.depth,provider:'deepseek'}
+  })
   const [plan,change]=useState({title:old?.title||(m.key==='supply'?'每日创意供给':''),enabled:old?.enabled??false,weekdays:old?.weekdays||(m.key==='supply'?[1,2,3,4,5,6,0]:[1,2,3,4,5]),time:old?.time||'09:00',review:old?.review??true})
-  return {old,request,plan,change,set}
+  return {old,request,plan,change,set,defaults}
 }
 export function IdeaRun({m}:{m:Panel}){
   const {state:s,act,show,back,toast,refresh}=useApp(),task=useBusy()
-  const {old,request:r,set,plan,change}=useDefaults(m)
+  const {old,request:r,set,plan,change,defaults}=useDefaults(m)
   const [custom,customize]=useState(!!r.audience&&!audiences.some(a=>a===r.audience))
   const [paid,agree]=useState(false)
   const [continuous,modeSupply]=useState(!!old?.supply||m.key==='supply')
@@ -76,11 +82,14 @@ export function IdeaRun({m}:{m:Panel}){
   const fusion=r.mode==='创意融合',rewrite=r.mode==='营销改写',usesSeeds=fusion||r.mode==='创意延伸'
   const web=r.channel==='web',scheduled=m.type==='ideaSchedule',runNow=!scheduled||plan.enabled
   const canWeb=web||continuous&&supply.strategies.includes('外部灵感研究')
-  const {ok,tools,content,recheck}=useConnection(canWeb)
+  const {tools,content,recheck}=useConnection(canWeb)
+  const model=useExecution(r.execution?.profile||defaults.profile,canWeb)
+  useEffect(()=>agree(false),[model.execution?.signature,plan])
+  const ok=!!model.execution&&(!canWeb||r.searchRate>=.005&&r.fetchRate>=.005&&r.budget>=r.searchRate+r.fetchRate-1e-8)
   const limits=webLimits[r.depth]
   const seed=s.assets.find(a=>a.id===r.seedId),selected=!!r.seedId
   const label=continuous?'持续创意供给':rewrite?'改写营销表达':fusion?'AI 创意融合':web?'AI 联网研究':r.mode==='创意延伸'?'AI 延伸创意':r.mode==='完善灵感'?'AI 深度完善':'AI 自主构思'
-  const pendingBudget=runNow&&(scheduled||continuous)&&!r.budget
+  const pendingBudget=runNow&&!r.budget
   const patch=(fields:Partial<IdeaRequest>)=>{set(prev=>({...prev,...fields}));agree(false)}
   const audience=custom?'custom':r.audience
   const enable=(!runNow||ok&&paid&&!pendingBudget)&&(!continuous||supply.strategies.length>0)&&(!fusion||!!r.autoSeed||!!r.partnerIds?.length)
@@ -90,18 +99,20 @@ export function IdeaRun({m}:{m:Panel}){
   const available=s.assets.filter(a=>a.kind==='idea'&&a.state!=='out'&&!excludedConcept(a.title+a.description)&&(!usesSeeds||a.creative?.extendable!==false&&!expired(a,dayKey(s.now))))
   const extra=continuous?{supply}:{}
   const submit=()=>task.run(async()=>{
+    if(!enable)return
+    const request={...r,execution:model.execution}
     if(scheduled){
-      await act('ideaSchedule',{id:old?.id,updatedAt:old?.updatedAt,fields:{...plan,...extra,request:r},paid})
+      await act('ideaSchedule',{id:old?.id,updatedAt:old?.updatedAt,fields:{...plan,...extra,request},paid})
       back();toast(plan.enabled?'已启用定时研究':'定时研究已保存，当前未启用')
     }else{
-      const {id}=await api<{id:string}>('ideas/run',{...extra,request:r,paid,previousId:continueFrom})
+      const {id}=await api<{id:string}>('ideas/run',{...extra,request,paid,previousId:continueFrom})
       await refresh()
       back();show({type:'ideaTask',id})
     }
   })
   return <Drawer size="large" className="idea-modal" title={title} sub={(s.knowledge[0]||ideaKnowledge).brand+' · '+(scheduled?'按北京时间运行':web?'先阅读网页正文，再提炼创意':'结果默认待确认')} onSubmit={submit} busy={task.busy}
     footer={<SubmitBar {...task} label={scheduled?'保存计划':continuous?'开始今日供给':rewrite?'生成对照':web?'开始联网研究':'开始构思'} disabled={!enable||seedRequired&&!seed||custom&&!r.audience.trim()}>
-      {runNow&&<label className="idea-consent"><input type="checkbox" checked={paid} onChange={e=>agree(e.target.checked)}/>{continuous?'同意在每日上限内调用付费服务':scheduled?'同意按计划和每次预算调用付费服务':'同意本次 DeepSeek 调用可能产生的费用'}</label>}
+      {runNow&&<label className="idea-consent"><input type="checkbox" disabled={!ok||!r.budget} checked={paid} onChange={e=>agree(e.target.checked)}/>{continuous?'同意在每日上限内调用付费服务':scheduled?'同意按计划和每次预算调用付费服务':'同意使用所选模型，按上述预算运行本次研究'}</label>}
     </SubmitBar>}>
     <div className="stack">
       {scheduled&&<>
@@ -125,13 +136,13 @@ export function IdeaRun({m}:{m:Panel}){
           modeSupply(enabling)
           change({...plan,review:enabling||plan.review,title:plan.title||(enabling?'每日创意供给':'')})
           set({...blankRequest(channel==='web'?'web':'think'),audience:r.audience,purpose:r.purpose,
-            focus:r.focus,count:r.count||(enabling?5:0),product:enabling?'无需商品':'AI 判断'})
+            depth:r.depth,budget:r.budget,searchRate:r.searchRate,fetchRate:r.fetchRate,focus:r.focus,count:r.count||(enabling?5:0),product:enabling?'无需商品':'AI 判断'})
           agree(false)
         }}/>
       </>}
       {continuous&&<SupplyFields value={supply} onChange={v=>{policy(v);agree(false)}}/>}
-      {content}
-      {tools&&(tools.source==='未配置'||tools.temporary)&&(s.space==='demo'&&s.companyExists?<Note tone="warn">已有正式空间，请在正式空间运行付费服务。</Note>:<ApiConnection temporary={!!tools.temporary} expanded={tools.temporaryOnly} recheck={()=>{agree(false);recheck()}}/>)}
+      {canWeb&&content}
+      {tools&&(tools.source==='未配置'||tools.temporary)&&(s.space==='demo'&&s.companyExists?<Note tone="warn">已有正式空间，请在正式空间运行付费服务。</Note>:<ApiConnection temporary={!!tools.temporary} expanded={tools.temporaryOnly} recheck={()=>{agree(false);recheck();model.recheck()}}/>)}
       {continueFrom&&<Note>沿用上次条件和创意库记录，联网研究会跳过上次已阅读的网址。可在补充要求中指定新的方向。</Note>}
       {seed&&<div className="idea-seed"><Lightbulb size={17}/><div><small>原始灵感 · 保留原稿</small><strong>{seed.title}</strong></div></div>}
       {!continuous&&!selected&&!old&&!usesSeeds&&!rewrite&&<div className="idea-examples">
@@ -170,7 +181,6 @@ export function IdeaRun({m}:{m:Panel}){
         {Object.hasOwn(audienceFocus,r.audience)&&<div className="field wide"><small>研究时会考虑　{audienceFocus[r.audience]}</small></div>}
         {canWeb&&<>
           {web&&<Field label="指定研究对象" wide><input className="control" aria-label="指定研究对象" value={r.subject} maxLength={240} onChange={e=>patch({subject:e.target.value})} placeholder="品牌、行业、公开网站或关键词"/></Field>}
-          <Field label="研究深度"><Select aria="研究深度" value={r.depth} options={depths} onChange={depth=>patch({depth})}/></Field>
           <Field label="时间范围"><Select aria="时间范围" value={r.range} options={timeRanges} onChange={range=>patch({range})}/></Field>
           {r.range==='自定义'&&<>
             <Field label="开始日期"><input className="control" aria-label="开始日期" type="date" value={r.from} onChange={e=>patch({from:e.target.value})} required/></Field>
@@ -185,14 +195,16 @@ export function IdeaRun({m}:{m:Panel}){
       {!rewrite&&<details className="idea-disclosure"><summary>创意分类 · {r.categories.length?'已选 '+r.categories.length+' 项':'不限'}<ChevronDown size={15}/></summary>
         <Choose items={categoriesFor(s.ideaConfig[0]?.custom)} selected={r.categories} onChange={categories=>patch({categories})}/>
       </details>}
-      <details className="idea-disclosure" open={scheduled||continuous||!!r.budget}>
-          <summary>调用预算 · {r.budget?(continuous?'每日 ¥':'每次 ¥')+money(r.budget):continuous?'每日上限必填':scheduled?'启用时必填':'可选'}<ChevronDown size={15}/></summary>
-          <div className="idea-money">{([['budget',continuous?'每日费用上限':'每次预算'],['searchRate','每次搜索单价'],['fetchRate','每页阅读单价']] as const).map(([k,t])=>
-            (canWeb||k==='budget')&&<Field key={k} label={t+'（元）'}><input type="number" className="control" step="0.0001" min="0" max="10000" aria-label={t} placeholder="未设" value={r[k]||''} onChange={e=>patch({[k]:Number(e.target.value)})}/></Field>
-          )}</div>
-          <small>Flash 按高峰价预估，每百万输入 2 元、输出 8 元。{canWeb&&'搜索和阅读按配置单价计。'} 以 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing" target="_blank" rel="noreferrer">DeepSeek 实际账单</a> 为准。</small>
-        </details>
-        <Note tone="warn">DeepSeek 将处理任务要求、企业信息、商品标价和脱敏特征、创意摘要和近期反馈。请勿填写隐私或内部信息。{canWeb&&<>每轮最多搜索 {limits.rounds} 次、阅读 {limits.reads} 页。检索词和入选网址将发送至 DeepSeek。</>}</Note>
+      <ModelField model={model} depth={r.depth} onChange={()=>agree(false)}/>
+      <Limits depth={r.depth} budget={r.budget} change={patch} daily={continuous}/>
+      {canWeb&&<details className="idea-disclosure">
+        <summary>搜索与阅读单价 · ¥{money(r.searchRate)} / ¥{money(r.fetchRate)}<ChevronDown size={15}/></summary>
+        <div className="form-grid">{([['searchRate','每次搜索单价'],['fetchRate','每页阅读单价']] as const).map(([k,t])=>
+          <Field key={k} label={t+'（元）'}><input type="number" className="control" step="0.0001" min="0.005" required max="10000" aria-label={t} value={r[k]||''} onChange={e=>patch({[k]:Number(e.target.value)})}/></Field>
+        )}</div>
+      </details>}
+      {canWeb&&!ok&&model.execution&&<Note tone="warn">搜索与阅读单价须各不少于 ¥0.005，预算须覆盖一次搜索和阅读。</Note>}
+      <Note tone="warn">所选模型将处理任务要求、企业信息、脱敏商品特征、创意摘要和相关反馈。请勿填写隐私或内部信息。{canWeb&&<>每轮最多搜索 {limits.rounds} 次、阅读 {limits.reads} 页。检索词和入选网址由 DeepSeek 或授权浏览器处理。</>} 预估费用以实际账单为准。</Note>
     </div>
   </Drawer>
 }
@@ -237,7 +249,7 @@ export function IdeaSchedules(){
       <div className="grow">
         <div className="wrap"><strong>{p.title}</strong><Label tone={p.enabled?'green':'gray'} dot>{p.enabled?'已启用':'未启用'}</Label></div>
         <span>{showDays(p.weekdays)} {p.time} · {p.supply?'持续创意供给 · 目标 '+p.supply.goal+' 条 · 最多 '+p.supply.maxRounds+' 轮':p.request.mode} · {p.request.audience||'自主判断客群'} · {p.review?'待确认':'自动收录'}</span>
-        <small>{p.enabled?'下次 '+stamp(p.nextAt):'暂停执行'}{p.request.budget?(p.supply?' · 每日上限 ¥':' · 每次预算 ¥')+money(p.request.budget):''}</small>
+        <small>{p.request.execution?connections[p.request.execution.profile]+' · ':''}{p.enabled?'下次 '+stamp(p.nextAt):'暂停执行'}{p.request.budget?(p.supply?' · 每日上限 ¥':' · 每次预算 ¥')+money(p.request.budget):''}</small>
       </div>
       <div className="wrap">
         {p.lastJob&&<Button variant="text" onClick={()=>show({type:'ideaTask',id:p.lastJob})}>上次任务</Button>}
@@ -286,6 +298,7 @@ export function IdeaTask({id}:{id:string}){
     <div className="stack idea-report">
       <div className="row-between wrap"><div className="inline"><JobStatus job={job}/><strong>{job.step}</strong>{activeJob(job)&&<LoaderCircle size={15} className="spin"/>}</div><small><Clock3 size={14}/> {elapsed(job,now)}</small></div>
       <ErrorText text={error||job.error}/>
+      <RunSummary job={job}/>
       <RoundReview job={job}/>
       <div className="idea-stats">
         <div><small>新增创意</small><b>{job.resultIds.length} 条</b></div>
@@ -293,7 +306,7 @@ export function IdeaTask({id}:{id:string}){
         <div><small>输入 / 输出 tokens</small><b>{job.inputTokens} / {job.outputTokens}</b></div>
         <div><small>预估费用</small><b>{!job.searches&&r.provider==='local'?'历史记录':'¥'+money(job.estimate)}</b></div>
       </div>
-      {(r.channel==='web'||r.provider==='deepseek')&&<small>模型预估 ¥{money(job.modelCost||0)} · 检索及阅读预估 ¥{money(job.searches*r.searchRate+job.reads*r.fetchRate)}{r.budget?' · 预算 ¥'+money(r.budget):''}。按调用预估，实际以服务账单为准。</small>}
+      {(r.channel==='web'||r.provider==='deepseek')&&<small>{job.run?.profile==='chatgpt'?'模型消耗订阅额度':'模型预估 ¥'+money(job.modelCost||0)} · 检索及阅读预估 ¥{money(Math.max(0,job.estimate-(job.modelCost||0)))}{r.budget?' · 预算 ¥'+money(r.budget):''}。按调用预估，实际以服务账单为准。</small>}
       <details className="idea-disclosure"><summary>任务要求 · {job.model}<ChevronDown size={15}/></summary>
         <p>{[r.audience||'继承企业目标客户',r.purpose||'AI 判断目的',r.product,r.novelty,r.count?r.count+' 条':'AI 判断数量',...r.categories].join(' · ')}</p>
         {r.channel==='web'&&<p>{[r.depth,r.range,r.from,r.to,r.subject].filter(Boolean).join(' · ')}</p>}

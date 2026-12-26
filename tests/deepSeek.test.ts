@@ -84,7 +84,7 @@ test('未配置、缺少授权或权限不足时不联网，验证只读模型�
     requests.push({url,auth:new Headers(init.headers).get('authorization'),body:String(init.body||''),redirect:init.redirect})
     return reply()
   })
-  const service=await createApp({data:dir,keyFactory})
+  const service=await createApp({harness:false,data:dir,keyFactory})
   const server=service.app.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(async()=>{

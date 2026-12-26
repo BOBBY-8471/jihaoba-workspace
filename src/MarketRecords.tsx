@@ -1,3 +1,4 @@
+import {RunSummary} from './Harness'
 import {useEffect,useState} from 'react'
 import {ArrowUpRight,ChevronDown,ChevronRight,Clock3,History,LoaderCircle,Radar,RefreshCw,RotateCcw,Square} from 'lucide-react'
 import {author,clock,stamp} from '../shared/model'
@@ -9,6 +10,7 @@ import {Button,Drawer,Empty,ErrorText,Label,Note,SearchBox,Select,usePage} from 
 import {Background} from './MarketResearch'
 
 function elapsed(job:MarketJob,now:number){
+  if(!job.startedAt)return '未开始执行'
   const seconds=Math.max(0,Math.floor(((job.endedAt||now)-job.startedAt)/1000))
   return (seconds>=60?Math.floor(seconds/60)+' 分 ':'')+seconds%60+' 秒'
 }
@@ -30,7 +32,7 @@ export function MarketRecords(){
   return <section className="mk-panel box mk-history">
     <div className="toolbar">
       <SearchBox value={q} onChange={search} placeholder="搜索任务或研究范围"/>
-      <Select aria="任务状态" options={[['','全部状态'],['running','研究中'],['done','已完成'],['failed','失败'],['cancelled','已终止']]} value={status} onChange={filter}/>
+      <Select aria="任务状态" options={[['','全部状态'],['queued','排队中'],['running','研究中'],['done','已完成'],['failed','失败'],['cancelled','已终止']]} value={status} onChange={filter}/>
       <span className="grow"/><small>{list.length} 次研究</small>
     </div>
     {rows.length?<div className="mk-jobs">{rows.map(j=>
@@ -42,7 +44,7 @@ export function MarketRecords(){
         <div><b>新增 {j.created} · {j.limit?'深化':'合并'} {j.merged}</b>
           {!!(j.limit||j.leadGoal)&&<small>有原文 {j.created-(j.hypotheses||0)} · AI 假设 {j.hypotheses||0}</small>}
           <small>候选 {j.found} · 待验证 {j.pending}</small><small>搜索 {j.searches} 次 · 有效原文 {j.pages} 页</small></div>
-        <div><b>{stamp(j.startedAt)}</b><small>{elapsed(j,s.now)} · {j.inputTokens+j.outputTokens} tokens</small><small>预估 ¥{money(j.estimate)}</small></div>
+        <div><b>{stamp(j.startedAt||j.createdAt)}</b><small>{elapsed(j,s.now)} · {j.inputTokens+j.outputTokens} tokens</small><small>预估 ¥{money(j.estimate)}</small></div>
         <ChevronRight size={18}/>
       </button>
     )}</div>:<Empty icon={History} title={s.marketJobs.length?'未找到相关记录':'还没有研究记录'}
@@ -72,7 +74,7 @@ export function MarketTask({id}:{id:string}){
   const citedCross=new Set(t?.saved.flatMap(row=>row.refs).filter(ref=>crossRefs.has(ref)))
   const historical=t?.saved.filter(row=>s.marketPoints.some(p=>p.id===row.id&&p.archived)).length||0
   const stop=()=>task.run(async()=>{await api('market/stop',{id});await refresh();reload(n=>n+1);toast('研究已停止')})
-  return <Drawer title="研究详情" size="large" className="mk-dialog" sub={stamp(job.startedAt)+' · '+author(s,job.creator)+' · '+by(job)} footer={
+  return <Drawer title="研究详情" size="large" className="mk-dialog" sub={stamp(job.startedAt||job.createdAt)+' · '+author(s,job.creator)+' · '+by(job)} footer={
     <>{again}<div className="footer-right">{live?<Button icon={Square} variant="danger" busy={task.busy} onClick={stop}>停止研究</Button>:<>
       {!job.restricted&&<Button icon={RotateCcw} onClick={()=>go('insight',{tab:'research',rerun:job.id})}>重新运行</Button>}
       <Button variant="primary" onClick={()=>go('insight')}>查看需求库</Button></>}</div></>}>
@@ -80,6 +82,7 @@ export function MarketTask({id}:{id:string}){
       <div className="row-between wrap"><div className="inline"><Status job={job}/><b>{job.step}</b>{live&&<LoaderCircle className="spin" size={16}/>}</div>
         <small><Clock3 size={13}/> {elapsed(job,now)} · {job.model}</small></div>
       <h2>{heading(job)}</h2>
+      <RunSummary job={job}/>
       {(job.plan||r.focus||marketScope(r))&&<div className="mk-background mk-plan">
         <div><b>发起人要求</b><p>{[r.focus,marketScope(r)].filter(Boolean).join(' · ')||'无指定问题，由研究员自主选题'}</p></div>
         {job.plan&&<div><b>研究员选题</b><p>{job.plan}</p></div>}
@@ -96,13 +99,13 @@ export function MarketTask({id}:{id:string}){
         <div><small>预估费用 / 上限</small><b>¥{money(job.estimate)} / ¥{money(r.budget)}</b></div>
       </div>
       {!!(job.limit||job.leadGoal)&&(live||job.status==='done')&&<Note tone={job.shortfall?'warn':live?'info':'green'}>
-        {live?'正在核对公开资料和历史需求。':<>
+        {live?job.step:<>
           {job.limit&&<p><b>新增核心 {job.core} · 新增细分 {job.scenarios} · 深化 {job.merged} · 重复跳过 {job.duplicates}</b></p>}
           新增 {job.created} 条，其中有原文 {job.created-(job.hypotheses||0)} 条，AI 假设 {job.hypotheses||0} 条。
           {job.shortfall&&<p>{job.shortfall}</p>}
         </>}
       </Note>}
-      <small>{job.reads} 次网页读取 · 输入 {job.inputTokens} / 输出 {job.outputTokens} tokens · 模型预估 ¥{money(job.modelCost)} · 检索和阅读预估 ¥{money(job.reads*r.fetchRate+job.searches*r.searchRate)}。实际以账单为准。</small>
+      <small>{job.reads} 次网页读取 · 输入 {job.inputTokens} / 输出 {job.outputTokens} tokens · {job.run?.profile==='chatgpt'?'模型消耗订阅额度':'模型预估 ¥'+money(job.modelCost)} · 检索和阅读预估 ¥{money(Math.max(0,job.estimate-job.modelCost))}。实际以账单为准。</small>
       {!!searches.length&&<details className="mk-fold"><summary>实际检索词 · {searches.length} 轮{t?.crossIndustryRefs&&' · 引用跨行业资料 '+citedCross.size+' 段'}<ChevronDown size={15}/></summary>
         {searches.map((e,i)=><p key={i}>{e.detail}</p>)}
         {!!crossRefs.size&&<p>读到 {crossRefs.size} 段跨行业资料，仅用于推理。{citedCross.size?'入库引用了 '+[...citedCross].join('、')+'。':'入库结果没有引用这些段落。'}</p>}

@@ -17,7 +17,7 @@ const planForm=z.discriminatedUnion('enabled',[
   z.object({enabled:z.literal(true),updatedAt:version,time:clock,limits:settingSchema,
     paid:z.literal(true,{error:'请确认每日定时研究的付费调用和每次费用上限。'})})
 ])
-type VerifyWeb=(db:Store)=>void
+type VerifyWeb=(db:Store,request:MarketSchedule['limits'])=>void
 
 // Only the time and approved cost settings persist. Rebuild a blank exploration from
 // the current library on every run, never from an earlier manual search or local plan.
@@ -25,10 +25,10 @@ function dailyRequest(db:Store,plan:MarketSchedule,checkWeb:VerifyWeb){
   const owner=db.member(plan.creator)
   ensure(owner.enabled&&isAdmin(owner),'计划授权人已无管理权限，请由管理员重新启用。',403)
   const limits=settingSchema.safeParse(plan.limits)
-  ensure(plan.paidAt>0&&limits.success&&clock.safeParse(plan.time).success,'请重新确认 DeepSeek 每日费用和运行时间。',409)
+  ensure(plan.paidAt>0&&limits.success&&clock.safeParse(plan.time).success,'请重新确认每日费用和运行时间。',409)
   const {searchRate,fetchRate}=marketConfig(db).settings
   ensure(limits.data.searchRate===searchRate&&limits.data.fetchRate===fetchRate,'搜索或阅读单价已更新，请重新确认每日预算。',409)
-  checkWeb(db)
+  checkWeb(db,limits.data)
   return blankMarketRequest({...limits.data,webEnabled:true})
 }
 
@@ -52,7 +52,7 @@ export function saveMarketSchedule(db:Store,s:Session,data:unknown,checkWeb:Veri
     prepareMarket(db,dailyRequest(db,plan,checkWeb))
     db.put('marketSchedules',plan)
     db.log(s.member.id,old?.enabled?'调整每日研究':'启用每日研究',plan.id,'市场需求部',
-      '已确认 DeepSeek 付费调用，每天 '+plan.time+'（北京时间）· '+plan.limits.depth+' · 每次预估上限 ¥'+money(plan.limits.budget))
+      '已确认研究付费调用，每天 '+plan.time+'（北京时间）· '+plan.limits.depth+' · 每次预估上限 ¥'+money(plan.limits.budget))
     return true
   })
 }

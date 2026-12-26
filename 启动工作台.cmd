@@ -6,4 +6,5 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-start "" "http://127.0.0.1:4173/"
+if not defined JHB_HARNESS_PORT set "JHB_HARNESS_PORT=4183"
+start "" "http://127.0.0.1:%JHB_HARNESS_PORT%/"

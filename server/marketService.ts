@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {executionSchema} from './harness/config.ts'
 import {dayKey,isAdmin} from '../shared/model.ts'
 import type {Base} from '../shared/model.ts'
 import {activeJob,depths,validHttpLink} from '../shared/creative.ts'
@@ -13,7 +14,8 @@ import {crossReference} from './marketStrategy.ts'
 
 const money=z.number().positive().max(10000).multipleOf(.0001)
 export const settingSchema=z.object({
-  provider:z.literal('deepseek',{error:'工作台仅使用 DeepSeek，请刷新后重试。'}),depth:z.enum(depths),budget:money,searchRate:money,fetchRate:money
+  execution:executionSchema.optional(),
+  provider:z.literal('deepseek',{error:'旧任务的联网服务不兼容，请重新选择执行设置。网页服务仅支持 DeepSeek。'}),depth:z.enum(depths),budget:money,searchRate:money,fetchRate:money
 })
 const phone=z.object({region:str(60),levels:unique(z.enum(phoneLevels)),carriers:unique(z.enum(marketCarriers))})
 const price=z.number().nonnegative().max(1000000000).nullable()
@@ -51,6 +53,9 @@ export function visibleMarketJob(job:MarketJob,blocked:ReturnType<typeof marketE
     job.title='历史研究 · 已拦截'
     job.plan=''
     job.request={...r,focus:'',audience:'',categories:[],region:'',seedId:''}
+  }
+  if(job.run?.summary&&(job.restricted||customerIssue(job.run.summary)||[...blocked.titles].some(x=>job.run!.summary!.includes(x)))){
+    job.run={...job.run,summary:'历史结论已拦截'}
   }
   if(job.lens&&(job.restricted||customerIssue(Object.values(job.lens).join('。'),job.lens.customer)))delete job.lens
   const t=job.trace

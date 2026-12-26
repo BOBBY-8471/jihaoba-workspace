@@ -1,4 +1,5 @@
 import type { Design, StyleItem, Recommendations, DirectionDraft, ShootingPlan } from './studio.ts'
+import type {HarnessSettings,ProductJob,ProductSchedule} from './harness.ts'
 import type { Knowledge, Study } from './research.ts'
 import {ideaCategories} from './creative.ts'
 import type {Creative,IdeaConfig,IdeaJob,IdeaSchedule} from './creative.ts'
@@ -101,6 +102,7 @@ export interface Activity {
 }
 export interface Notice {id:string; at:number; title:string; content:string; target:string; read:boolean}
 export interface State {
+  harnessSettings:HarnessSettings[]; productJobs:Omit<ProductJob,'trace'>[];productSchedules:ProductSchedule[]
   space:Space; view:View; me:Member; companyExists:boolean; now:number; revision:number
   people:Person[]; members:Member[]; assets:Asset[]; plans:Plan[]; works:Work[]; materials:Material[]
   knowledge:Knowledge[]; studies:Study[]
@@ -110,8 +112,8 @@ export interface State {
   styles:StyleItem[]; recommendations:Recommendations[]; drafts:DirectionDraft[]
   agents:Agent[]; skills:Skill[]; schedules:Schedule[]; events:Activity[]; notices:Notice[]
 }
-export type Collection = 'styles'|'recommendations'|'drafts'|'assets'|'plans'|'materials'|'works'|'agents'|'skills'|'schedules'|'knowledge'|'studies'|'ideaConfig'|'ideaJobs'|'ideaSchedules'|'marketConfig'|'marketJobs'|'marketPoints'|'marketSchedules'
-export type Item<C extends Collection> = State[C][number]
+export type Collection = 'harnessSettings'|'productJobs'|'productSchedules'|'styles'|'recommendations'|'drafts'|'assets'|'plans'|'materials'|'works'|'agents'|'skills'|'schedules'|'knowledge'|'studies'|'ideaConfig'|'ideaJobs'|'ideaSchedules'|'marketConfig'|'marketJobs'|'marketPoints'|'marketSchedules'
+export type Item<C extends Collection> = C extends 'productJobs'?ProductJob:State[C][number]
 export const DAY = 86400000
 export function dayKey(time:number) {return new Date(time+8*3600000).toISOString().slice(0,10)}
 export function clock(time:number) {return new Date(time+8*3600000).toISOString().slice(11,16)}

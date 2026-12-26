@@ -74,6 +74,8 @@ export function Notifications(){
       {rows.map(n=><button key={n.id} className={n.read?'':'unread'} onClick={()=>{
         if(!n.read)void read(n.id)
         if(n.target==='settings'&&s.view==='admin')go('settings',{tab:'system'})
+        else if(s.view==='admin'&&(n.target==='product-daily'||s.productJobs.some(j=>j.id===n.target)))go('product',{view:'research',job:n.target})
+        else if(s.view==='admin'&&s.ideaJobs.some(j=>j.id===n.target))show({type:'ideaTask',id:n.target})
         else if(n.target==='market-daily'&&s.view==='admin')go('insight',{tab:'daily'})
         else if(s.view==='admin'&&s.marketJobs?.some(j=>j.id===n.target))show({type:'marketTask',id:n.target})
         else if(s.works.some(w=>w.id===n.target))show({type:'work',id:n.target})
@@ -116,7 +118,7 @@ export function Help(){
     <div className="stack detail-text">
       <Note>{s.space==='demo'?'你正在使用演示空间。这里的作品、业务数据和成员均为示例，适合测试操作流程。':'你正在使用正式空间。数据保存在当前电脑，建议定期备份。'}</Note>
       {s.view==='admin'&&<><h3>怎样研究单品或一组号码？</h3>
-        <p className="prose">在商品库批量导入库存，核对调价和待核实资料。点击号码或分组查看详情，也可以勾选 2～6 件在库号码做对比研究。研究使用 DeepSeek。管理员可在「系统设置」的「AI 配置」中检查密钥。营销点中的客户判断需要人工核验，原始商品依据可以回看。</p>
+        <p className="prose">在商品库批量导入库存，核对调价和待核实资料。点击号码或分组查看详情，也可以勾选 2～6 件在库号码做对比研究。研究由 Codex CLI 在后台执行。管理员可在「系统设置」的「AI 执行设置」中选择模型和预算。营销点中的客户判断需要人工核验，原始商品依据可以回看。</p>
         <button className="outline-row" onClick={()=>go('product',{view:'research'})}><Package size={16}/><span className="grow">AI 商品研究</span><ArrowRight size={15}/></button></>}
       <h3>怎样记录和研究客户需求？</h3>
       <p className="prose">在市场需求库记录客户为什么想买、为什么犹豫，以及什么事会让他考虑升级。卡片里的内心独白是模拟表达，真实引文请看「证据来源」。潜在推理会标为待验证，商业评分另算。{s.view==='admin'&&'在「市场研究」里可让研究员自主选题，也可指定方向或直接提问。「研究记录」保留每次选题、补查过程、原文和结果。历史服务问题可在「筛选 → 需求状态」中查看。'}</p>

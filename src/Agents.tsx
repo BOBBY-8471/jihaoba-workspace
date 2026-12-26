@@ -18,7 +18,7 @@ function AgentCard({a}:{a:Agent}){
   const works=s.works.filter(w=>w.agentId===a.id)
   const today=works.filter(w=>w.generatedAt&&dayKey(w.generatedAt)===dayKey(s.now)).length
   const active=works.filter(w=>w.status==='making'||w.status==='editing').length
-  const research=a.id==='insight-planner'?s.marketJobs:a.id==='idea-planner'?s.ideaJobs:undefined
+  const research=a.id==='insight-planner'?s.marketJobs:a.id==='idea-planner'?s.ideaJobs:a.id==='product-planner'?s.productJobs:undefined
   const skills=s.skills.filter(sk=>a.skills.includes(sk.id)&&sk.enabled)
   return <button className="box agent-card" onClick={()=>show({type:'agent',id:a.id})}>
     <div className="agent-heading"><Portrait a={a}/><div className="grow"><h3>{a.title}</h3><small>{a.output}</small></div><Label tone={a.enabled?'green':'gray'} dot>{!a.enabled?'已停用':research?.some(activeJob)?'研究中':active?'排版中':'已启用'}</Label></div>

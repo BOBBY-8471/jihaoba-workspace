@@ -7,8 +7,8 @@ import {createApp} from '../server/http.ts'
 import {createWorkspaceKeys} from '../server/ideaWebKeys.ts'
 
 process.chdir(resolve(import.meta.dirname,'..'))
-const root=resolve('.local','market-l1-preview')
-const port=Number(process.env.PORT||43283)
+const root=resolve('.local','market-l1-preview-harness')
+const port=Number(process.env.JHB_HARNESS_MARKET_PORT||43284)
 const clientDirectory=resolve(root,'dist')
 const address='http://127.0.0.1:'+port
 
@@ -16,7 +16,7 @@ async function ready(){
   const response=await fetch(address+'/api/health',{redirect:'manual',signal:AbortSignal.timeout(1500)}).catch(()=>null)
   if(!response)return false
   const info=await response.json().catch(()=>null)
-  if(info?.ok&&info.marketPreview&&info.marketL1)return true
+  if(info?.ok&&info.harness==='codex-cli'&&info.marketPreview&&info.marketL1)return true
   throw new Error('预览端口 '+port+' 已由其他服务使用。')
 }
 async function launch(){
@@ -36,7 +36,7 @@ async function launch(){
     if(failure)throw failure
     if(child.exitCode!==null)break
   }
-  throw new Error('预览启动失败，请查看 .local/market-l1-preview/preview.log。')
+  throw new Error('预览启动失败，请查看 .local/market-l1-preview-harness/preview.log。')
 }
 if(!existsSync(resolve(clientDirectory,'index.html'))||process.argv.includes('--build')){
   await build({build:{outDir:clientDirectory},logLevel:'warn'})

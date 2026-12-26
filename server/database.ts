@@ -24,7 +24,7 @@ export function verify(password:string,record:string) {
 }
 export const digest = (s:string)=>createHash('sha256').update(s).digest('hex')
 export interface Session {key:string; member:Member; view:View}
-export const DATA=path.resolve(process.env.JHB_DATA || 'data')
+export const DATA=path.resolve(process.env.JHB_HARNESS_DATA || 'data-harness')
 type Cell = {payload:string}
 export class Store {
   space:Space

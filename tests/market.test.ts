@@ -980,7 +980,7 @@ test('定时任务执行前单价变化或 DeepSeek 不可用会暂停，不能�
 })
 test('HTTP 研究详情仅在管理端可读，演示示例不充当依据，不带入正式空间',async t=>{
   const {dir,remove}=scratch(),{tools}=fixture(t)
-  const service=await createApp({data:dir,marketPreview:true,creativeTools:tools,keyFactory:()=>createKeyStore(null)})
+  const service=await createApp({harness:false,data:dir,marketPreview:true,creativeTools:tools,keyFactory:()=>createKeyStore(null)})
   const server=service.app.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(async()=>{

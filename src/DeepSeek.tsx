@@ -23,8 +23,8 @@ export function useDeepSeek(){
 export function ModelBadge({status,recheck}:{status?:Status;recheck:()=>void}){
   const {go}=useApp()
   return <div className="wrap ds-badge">
-    <Label tone={status?.ok?'green':status?'orange':'gray'} dot>{status?.ok?'DeepSeek Flash':status?'DeepSeek 待配置':'读取配置中'}</Label>
-    {status&&!status.ok&&!status.temporaryOnly&&<Button variant="text" onClick={()=>go('settings',{tab:'ai'})}>AI 配置</Button>}
+    <Label tone={status?.ok?'green':status?'orange':'gray'} dot>{status?.ok?'DeepSeek 已配置':status?'DeepSeek 待配置':'读取配置中'}</Label>
+    {status&&!status.ok&&!status.temporaryOnly&&<Button variant="text" onClick={()=>go('settings',{tab:'ai'})}>AI 执行设置</Button>}
     <Button icon={RefreshCw} variant="text" disabled={!status} onClick={recheck}>重新检测</Button>
   </div>
 }
@@ -44,13 +44,13 @@ export function DeepSeekSettings(){
   return <section className="box ds-config">
     <header className="ds-config-top">
       <span className="ds-icon"><Cloud size={23}/></span>
-      <div className="grow"><h2>DeepSeek</h2><p>工作台统一使用 DeepSeek Flash</p></div>
+      <div className="grow"><h2>DeepSeek</h2><p>Flash、Pro 模型及网页搜索和阅读共用本连接</p></div>
       <div role="status"><Label dot tone={ready?'green':status?'orange':'gray'}>{task.busy?'验证中':!status?'读取配置中':success?'验证通过':ready?'已配置':'待配置'}</Label></div>
     </header>
     <div className="ds-fieldset">
       <div><small>模型名称</small><strong>{status?.model||'读取中'}</strong></div>
       <div><small>密钥来源</small><strong>{status?.source||'读取中'}</strong></div>
-      <div><small>适用范围</small><strong>商品、创意与市场研究</strong></div>
+      <div><small>适用范围</small><strong>研究模型及联网工具</strong></div>
     </div>
     {status?.temporaryOnly?<div className="ds-guide">
       <h3><FileKey2 size={17}/> 预览空间的临时连接</h3>

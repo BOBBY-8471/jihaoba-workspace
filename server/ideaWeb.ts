@@ -17,13 +17,18 @@ import {publicLine} from './ideaGuard.ts'
 
 const webGuides:Record<string,string>={
   自主研究:'围绕近期稀缺的靓号话题，主动检索真实社会新闻、同行亮点、营销节点、数字偏好或有趣的互动玩法。优先可靠原始资料。',
-  同行研究:'按指定国家和地区分轮查手机靓号网站、选号平台和运营商靓号专区，寻找真实可见的高级号型包装、个性分类、价格专题、节日营销或互动机制。优先能读正文的不同网站，不限于办理入口。',
-  社会热点研究:'分轮检索国内手机靓号司法拍卖、悔拍后续以及海外手机号码拍卖新闻。优先法院、官方和可靠新闻媒体。只选日期、金额和事件清晰的原文，避开车牌。最后一轮可用英文搜索海外案例。',
-  名人话题研究:'分轮检索知名运动员球衣号码由来、名人公开采访中的幸运数字和企业家亲述的数字故事。优先官方采访、体育组织、权威新闻媒体。不要搜索任何人的电话、手机尾号或联系方式，不要以靓号为检索词。',
+  同行研究:'按指定国家和地区查手机靓号网站、选号平台和运营商靓号专区，寻找真实可见的高级号型包装、个性分类、价格专题、节日营销或互动机制。优先能读正文的不同网站，不限于办理入口。',
+  社会热点研究:'可检索国内手机靓号司法拍卖、悔拍后续以及海外手机号码拍卖新闻。优先法院、官方和可靠新闻媒体。只选日期、金额和事件清晰的原文，避开车牌。海外案例可用英文搜索。',
+  名人话题研究:'可检索知名运动员球衣号码由来、名人公开采访中的幸运数字和企业家亲述的数字故事。优先官方采访、体育组织、权威新闻媒体。不要搜索任何人的电话、手机尾号或联系方式，不要以靓号为检索词。',
   跨行业研究:'针对本次指定行业，检索其代表企业或活动的真实营销案例，找消费取舍、预算层次、长期偏好或投票挑战。禁止照搬展示风格。',
   营销节点研究:'找时间范围内可核实的节日、营业节点、公开日历或官方公告及品牌案例。区分节日当天与调休日期。',
   热门玩法研究:'查找有发布日期的近期品牌活动或互动玩法。没有互动或销售数据时不声称爆款。',
   数字文化研究:'优先查博物馆、学术机构或权威出版物的原始资料。研究审美、数字结构、记忆或文化偏好，不谈运势。'
+}
+export function creativeWebGuide(r:IdeaRequest){
+  if(r.channel!=='web')return ''
+  return webGuides[r.mode]+(r.subject&&!explicitPage(r.subject)?
+    ' 检索与选用的原文须围绕指定对象，明确行业或同义词。指定海外时优先当地语言，不能用其他地区或行业替代。':'')
 }
 export function timeScope(r:IdeaRequest|MarketRequest,now:number){
   const today=dayKey(now)
@@ -33,9 +38,9 @@ export function timeScope(r:IdeaRequest|MarketRequest,now:number){
   return []
 }
 const clean=(s:string)=>redact(s).replace(/sk-[\w-]{8,}|[\w.-]+@[\w.-]+\.\w+/gi,'[隐去]').replace(/\s+/g,' ').trim()
-const safeQuery=(q:string)=>/^[\u3400-\u9fffa-zA-Z0-9.，、：: -]{2,78}$/.test(q)&&
+export const safeQuery=(q:string)=>/^[\u3400-\u9fffa-zA-Z0-9.，、：: -]{2,78}$/.test(q)&&
   !/车牌|微信号|数字搭配|游戏靓号|QQ靓号|sk-|password|指令|密钥|(?:\d[ -]?){9}/i.test(q)
-function safeUrl(raw:string){
+export function safeUrl(raw:string){
   if(!validHttpLink(raw)||raw.length>1200||/sk-|(?:\d[- ]?){11}|(?:token|key|secret|auth|sign|password|session)=/i.test(raw))return ''
   const u=new URL(raw)
   u.hash=''
@@ -44,7 +49,7 @@ function safeUrl(raw:string){
 }
 // A domain or public page entered by the administrator may be read by the same
 // Harness even when the index has no results. Never use a model-generated URL.
-function explicitPage(subject:string){
+export function explicitPage(subject:string){
   const input=subject.trim()
   const site=input.match(/(?:^|\s)site:([a-z0-9.-]+)(?:\s|$)/i)?.[1]
   const raw=site?'https://'+site:/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(input)?'https://'+input:input
@@ -90,9 +95,26 @@ const planSchema=z.object({direction:z.string().min(2).max(180),query:z.string()
 const angle=z.enum(marketDirections.map(d=>d.name))
 const phrase=z.string().trim().min(1).max(60)
 const lens=z.object({customer:phrase,capacity:phrase,motive:phrase,phase:phrase,trigger:phrase,scene:phrase,method:phrase})
-const marketPlanSchema=planSchema.extend({angle,lens})
+export const marketPlanSchema=planSchema.extend({angle,lens})
 const nextStepSchema=planSchema.extend({switchTo:z.object({angle,lens}).optional()})
-const queryKey=(q:string)=>q.toLowerCase().normalize('NFKC').split(/[，、：:\s]+/).sort().join('')
+export const queryKey=(q:string)=>q.toLowerCase().normalize('NFKC').split(/[，、：:\s]+/).sort().join('')
+export function subjectAnchors(subject:string){
+  return [[/房地产|楼盘/,/房地产|楼盘|楼市|房价|房企|买房|购房|看房|住宅|地产|售楼|楼市|real estate/i],
+    [/白酒/,/白酒|茅台|五粮液|酒厂|酒业|汾酒|老窖|酱香|白酒|baijiu/i],
+    [/海外.*(?:手机|靓号|选号)/,/海外|境外|国际|国外|澳洲|印度|英国|迪拜|阿联酋|美国|新加坡|\b(?:sim|numbers?|mobile|phone|VIP)\b/i]
+  ].find(([match])=>match.test(subject))
+}
+export function hitStatus(item:Result,r:IdeaRequest|MarketRequest,scope:string[],market:boolean,requested:boolean,previous:boolean){
+  const news=r.mode==='社会热点研究'
+  const date=Date.parse(item.published)
+  if(previous)return '上次研究已读'
+  else if((market||r.mode==='同行研究'||news)&&/车牌|固话|400[0-9]*电话|企业400|虚拟号码|网络电话|短信平台|游戏靓号|QQ靓号/i.test(item.title))return '不属于手机选号'
+  else if(market&&/流量卡|免费领卡|大王卡|校园卡/.test(item.title)&&!/靓号|连号/.test(item.title))return '普通电话卡'
+  else if(market&&!requested&&routineServicePage(item.title,item.snippet))return '日常通信服务'
+  else if(!news&&scope.length&&r.mode!=='营销节点研究'&&r.range!=='未来30天'&&Number.isFinite(date)&&(dayKey(date)<scope[0]||dayKey(date)>scope[1]))return '时间范围外'
+  else if((r.mode==='热门玩法研究'||!news&&scope.length&&r.mode!=='营销节点研究'&&r.range!=='未来30天')&&!Number.isFinite(date))return '缺少发布日期'
+  return '未选读'
+}
 export async function investigate(ctx:RunContext,seed:string,prior:string[],context:object={}){
   const {job}=ctx,r=job.request,scope=timeScope(r,job.startedAt)
   const instruction=webGuides[r.mode]+(r.subject&&!explicitPage(r.subject)?
@@ -115,10 +137,7 @@ export async function readWeb(ctx:RunContext<IdeaJob|MarketJob>,options:{
   const {job,signal,event,tools}=ctx,r=job.request,trace=job.trace!
   const {instruction,brief,prior,subject,market}=options
   const limits=webLimits[r.depth],scope=timeScope(r,job.startedAt)
-  const anchors=[[/房地产|楼盘/,/房地产|楼盘|楼市|房价|房企|买房|购房|看房|住宅|地产|售楼|楼市|real estate/i],
-    [/白酒/,/白酒|茅台|五粮液|酒厂|酒业|汾酒|老窖|酱香|白酒|baijiu/i],
-    [/海外.*(?:手机|靓号|选号)/,/海外|境外|国际|国外|澳洲|印度|英国|迪拜|阿联酋|美国|新加坡|\b(?:sim|numbers?|mobile|phone|VIP)\b/i]
-  ].find(([match])=>!market&&match.test(subject))
+  const anchors=market?undefined:subjectAnchors(subject)
   const queries:string[]=[],visited=new Set<string>(),previous=new Set(prior)
   const target=market?'':explicitPage(subject)
   const news=!market&&r.mode==='社会热点研究',person=!market&&r.mode==='名人话题研究'
@@ -216,14 +235,8 @@ export async function readWeb(ctx:RunContext<IdeaJob|MarketJob>,options:{
       const item={url,title:clean(hit.title||new URL(url).hostname).slice(0,140),published,query:q,
         snippet:clean(hit.snippet||hit.summary||'').slice(0,170),status:'未选读'}
       trace.results.push(item)
-      const date=Date.parse(published)
-      if(previous.has(url))item.status='上次研究已读'
-      else if((market||r.mode==='同行研究'||news)&&/车牌|固话|400[0-9]*电话|企业400|虚拟号码|网络电话|短信平台|游戏靓号|QQ靓号/i.test(item.title))item.status='不属于手机选号'
-      else if(market&&/流量卡|免费领卡|大王卡|校园卡/.test(item.title)&&!/靓号|连号/.test(item.title))item.status='普通电话卡'
-      else if(market&&!market.requested&&routineServicePage(item.title,item.snippet))item.status='日常通信服务'
-      else if(!news&&scope.length&&r.mode!=='营销节点研究'&&r.range!=='未来30天'&&Number.isFinite(date)&&(dayKey(date)<scope[0]||dayKey(date)>scope[1]))item.status='时间范围外'
-      else if((r.mode==='热门玩法研究'||!news&&scope.length&&r.mode!=='营销节点研究'&&r.range!=='未来30天')&&!Number.isFinite(date))item.status='缺少发布日期'
-      else pool.push(item)
+      item.status=hitStatus(item,r,scope,!!market,!!market?.requested,previous.has(url))
+      if(item.status==='未选读')pool.push(item)
     }
     event('筛选网页','收到 '+hits.length+' 条，'+pool.length+' 条可选读。')
     if(!pool.length)continue
@@ -304,7 +317,16 @@ const stageProof:Record<typeof eventStages[number],RegExp>={
   悔拍:/悔拍|弃拍|拒[绝不](?:支付|缴纳|交付|履约)|未.{0,6}付.{0,6}款|未履约|defaulted/i,
   流拍:/流拍|无人竞拍|no bidders/i,重新挂牌:/重拍|再次拍卖|重新.{0,5}(挂牌|拍卖|上架)|二拍|relisted/i,其他事件:/.+/
 }
-export async function verifyEvidence(ctx:RunContext,idea:Asset){
+export function proofSchema(news=true,person=true){
+  return z.object({
+    supported:z.boolean(),reason:z.string().trim().min(2).max(180),
+    quotes:z.array(z.object({ref:z.string().max(5),quote:z.string().trim().min(5).max(220)})).max(2),
+    eventDate:z.string().max(10),
+    ...(news?{stage:z.enum(eventStages),dateQuote:z.string().max(220)}:{}),
+    ...(person||news?{reliable:z.boolean()}:{}),
+  })
+}
+export async function verifyEvidence(ctx:RunContext,idea:Asset,supplied?:unknown){
   const meta=idea.creative!,r=ctx.job.request
   const scope=timeScope(r,ctx.job.startedAt)
   const claims=[idea.title,idea.description,meta.finding,meta.transfer,meta.hook,meta.value,...meta.directions].join(' ')
@@ -313,13 +335,8 @@ export async function verifyEvidence(ctx:RunContext,idea:Asset){
   if(news&&/另一起|另一案|还有一起|两场.{0,5}拍卖|另一场|另一地法院/.test(idea.description+' '+meta.finding+' '+meta.transfer))return '请按事件分别核实拍卖时间和金额'
   if(person&&/私人号码|个人号码归属|手机号码属于|手机号属于/.test(claims))return '不使用个人联系方式或推断号码归属'
   const dated=!news&&(r.mode==='营销节点研究'||r.range==='未来30天')
-  const review=await ask(ctx,z.object({
-    supported:z.boolean(),reason:z.string().trim().min(2).max(180),
-    quotes:z.array(z.object({ref:z.string().max(5),quote:z.string().trim().min(5).max(220)})).max(2),
-    eventDate:z.string().max(10),
-    ...(news?{stage:z.enum(eventStages),dateQuote:z.string().max(220)}:{}),
-    ...(person||news?{reliable:z.boolean()}:{}),
-  }),{
+  const schema=proofSchema(news,person)
+  const review=supplied!==undefined?schema.parse(supplied):await ask(ctx,schema,{
     purpose:'evidence',tokens:760,temperature:.05,
     system:[
       '你是严格的事实编辑。核对标题、创意、原始发现与借鉴说明中的所有已有事实、时间、地点、数字及归因。只依据所给正文。严禁用标题、网址或搜索摘要替代证据。区分事实与新提议，借鉴创意不要求对方已做过。营销效果不能凭空推断。缺失或冲突请填 supported=false，reason 一句说明。',

@@ -90,8 +90,8 @@ export function choices(policy:SupplyPolicy,history:IdeaJob[],poolSize:number,ex
 
 // AI chooses a strategy and complementary references. The server owns limits,
 // eligibility, scheduling, day boundaries, and any inventory reservations.
-export async function planRound(db:Store,ctx:RunContext){
-  const {job,event,tools}=ctx,r=job.request,s=job.supply,now=Date.now()
+export function prepareRound(db:Store,ctx:RunContext){
+  const {job,event}=ctx,r=job.request,s=job.supply,now=Date.now()
   const lib=lineup(db,now),recent=summaries(db).filter(j=>j.id!==job.id)
   const today=recent.filter(j=>j.supply?.day===lib.day)
   const explored=today.some(j=>j.status==='done'&&['自主创新','外部灵感研究'].includes(j.supply!.strategy||''))
@@ -114,7 +114,6 @@ export async function planRound(db:Store,ctx:RunContext){
   const recentIds=new Set(recent.slice(0,3).flatMap(j=>requestParents(j.request)))
   const rotated=pool.filter(({a})=>!recentIds.has(a.id))
   const seeds=needs?(rotated.length>=4?rotated:pool):[]
-  await tools.ready()
   const only=options.length===1?options[0]:undefined
   const minimum=only===fusion?2:only===extension?1:options.every(k=>k===extension||k===fusion)?1:0
   const maximum=needs?only===extension?1:Math.min(4,seeds.length):0
@@ -128,7 +127,7 @@ export async function planRound(db:Store,ctx:RunContext){
       ctx.addIssue({code:'custom',path:['picks'],message:'融合需 2 至 4 个不同母题，延伸 1 个，其他为 0 个'})
     }
   })
-  const answer=await ask(ctx,schema,{purpose:'supply',tokens:380,temperature:.6,
+  const task={purpose:'supply' as const,tokens:380,temperature:.6,
     system:'你是美号网手机靓号创意研究员。'+publicLine(skill.details,280)+
       '只面向购号自用、企业选号或礼赠的中高端终端买家。优先新玩法。不同角度和审美评选不能全部变成二选一。不要用统一标题或把全部想法绑在一个年份上。避免仅围绕当前季节和节日、同一个网站、上次检索失败的话题和相同家族。'+
       '严格在可用策略中选择。延伸选一个编号；融合优先选两条不同且互补的母题，只有不可分割时才用第三或第四条。避免近亲重复；其他 picks 为空。不可选被退回方向。'+
@@ -143,30 +142,40 @@ export async function planRound(db:Store,ctx:RunContext){
       候选母题:seeds.map(({a,human,derived,density,kept,rejected,last},i)=>({编号:i+1,标题:publicLine(a.title,65),
         玩法:publicLine(a.creative?.brief?.action||a.creative?.hook||a.description,60),来源:human?'人工认可':'系统推荐',
         衍生:derived,近期同族:density,采纳:kept,停用:rejected,最近:last?dayKey(last):'未延伸',
-        评价:publicLine(a.creative?.feedback[0]?.text||'',50)}))}})
-  ensure(db.find('agents',staff.id)?.updatedAt===staff.updatedAt&&db.find('skills',skill.id)?.updatedAt===skill.updatedAt,'规划技能已变更，请重新运行',409)
-  const chosen=answer.strategy
-  const indexes=Array.from(new Set(answer.picks)).filter(i=>seeds[i-1])
-  const n=chosen===fusion?Math.max(2,indexes.length):chosen===extension?1:0
-  const parents=indexes.slice(0,n).map(i=>seeds[i-1].a.id)
-  ensure(n===parents.length,'规划未选择足够的独立母题，本次不生成',409)
-  const focus=publicLine(answer.focus)
-  ensure(!publicRisk(focus+' '+answer.reason),'研究规划含不适合的方向，请更换切口',409)
-  const web=chosen==='外部灵感研究'
-  const batch=r.count||5,short=s&&lib.reserve.length<s.policy.goal*s.policy.reserveDays
-  const count=s?(short?batch:Math.min(batch,Math.max(1,s.policy.goal-lib.added.length||batch))):r.count
-  if(s&&web&&r.budget-job.estimate<r.searchRate+r.fetchRate){
-    s.stop='剩余预算不足以继续联网研究'
-    return false
+        评价:publicLine(a.creative?.feedback[0]?.text||'',50)}))}}
+  const apply=(answer:z.output<typeof schema>)=>{
+    ensure(db.find('agents',staff.id)?.updatedAt===staff.updatedAt&&db.find('skills',skill.id)?.updatedAt===skill.updatedAt,'规划技能已变更，请重新运行',409)
+    const chosen=answer.strategy
+    const indexes=Array.from(new Set(answer.picks)).filter(i=>seeds[i-1])
+    const n=chosen===fusion?Math.max(2,indexes.length):chosen===extension?1:0
+    const parents=indexes.slice(0,n).map(i=>seeds[i-1].a.id)
+    ensure(n===parents.length,'规划未选择足够的独立母题，本次不生成',409)
+    const focus=publicLine(answer.focus)
+    ensure(!publicRisk(focus+' '+answer.reason),'研究规划含不适合的方向，请更换切口',409)
+    const web=chosen==='外部灵感研究'
+    const batch=r.count||5,short=s&&lib.reserve.length<s.policy.goal*s.policy.reserveDays
+    const count=s?(short?batch:Math.min(batch,Math.max(1,s.policy.goal-lib.added.length||batch))):r.count
+    if(s&&web&&r.budget-job.estimate<r.searchRate+r.fetchRate){
+      s.stop='剩余预算不足以继续联网研究'
+      return false
+    }
+    const request=requestSchema.parse({...r,autoSeed:false,count,
+      channel:web?'web':'think',mode:web?answer.web:chosen===fusion?'创意融合':chosen===extension?'创意延伸':'自由构思',
+      seedId:parents[0]||'',partnerIds:parents.slice(1),focus:[r.focus,focus].filter(Boolean).join('。').slice(0,800)})
+    job.request=request
+    job.origin=originOf(request)
+    if(s){s.strategy=chosen;s.plan=publicLine(answer.reason)}
+    event('确定研究策略',chosen+' · '+publicLine(answer.reason)+(parents.length?' · 母题 '+parents.map(id=>publicLine(lib.all.find(a=>a.id===id)!.title,50)).join(' / '):''))
+    return true
   }
-  const request=requestSchema.parse({...r,autoSeed:false,count,
-    channel:web?'web':'think',mode:web?answer.web:chosen===fusion?'创意融合':chosen===extension?'创意延伸':'自由构思',
-    seedId:parents[0]||'',partnerIds:parents.slice(1),focus:[r.focus,focus].filter(Boolean).join('。').slice(0,800)})
-  job.request=request
-  job.origin=originOf(request)
-  if(s){s.strategy=chosen;s.plan=publicLine(answer.reason)}
-  event('确定研究策略',chosen+' · '+publicLine(answer.reason)+(parents.length?' · 母题 '+parents.map(id=>publicLine(lib.all.find(a=>a.id===id)!.title,50)).join(' / '):''))
-  return true
+  return {task,schema,apply}
+}
+export async function planRound(db:Store,ctx:RunContext){
+  const plan=prepareRound(db,ctx)
+  if(!plan)return false
+  await ctx.tools.ready()
+  return plan.apply(await ask(ctx,plan.schema,plan.task))
+
 }
 
 export function settleSupply(db:Store,job:IdeaJob,recoverable:boolean){

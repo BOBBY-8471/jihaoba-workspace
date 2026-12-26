@@ -1,0 +1,39 @@
+.hx-config{max-width:960px}
+.hx-config .ds-config,.hx-config .stack,.hx-config .field,.hx-model,.hx-report,.hx-profiles>div>*{min-width:0}
+.hx-profiles>div{display:grid;grid-template-columns:minmax(150px,.7fr) minmax(0,1.45fr) auto;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.hx-profiles>div:first-child{border-top:1px solid var(--line)}
+.hx-profiles>div>div,.hx-fold[open]>div{display:grid;gap:5px}
+.hx-config small,.hx-model small,.hx-report small,.hx-fold p{line-height:1.7;overflow-wrap:anywhere;color:var(--body);font-size:12px}
+.hx-defaults{display:grid;grid-template-columns:1fr 1.45fr .9fr .95fr;align-items:center;gap:16px}
+.hx-defaults>b{padding-top:24px}
+.hx-fold{border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.hx-fold summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;font-size:13px;font-weight:550}
+.hx-fold[open]>p,.hx-fold[open]>div{margin-top:12px}
+.hx-fold code{background:var(--light);padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+.hx-model,.hx-report{display:grid;gap:6px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--light);overflow-wrap:anywhere}
+.hx-report p{font-size:13px;line-height:1.75;white-space:pre-line}
+.hx-model .btn.text{min-height:24px;padding:0;font-size:12px}
+.hx-missing{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:var(--body)}
+.hx-jobs>details{border-top:1px solid var(--line);padding:12px 0}
+.hx-jobs summary{display:flex;gap:12px;align-items:center;flex-wrap:wrap;cursor:pointer}
+.hx-jobs summary .grow{display:grid;gap:5px;min-width:120px}
+.hx-jobs .hx-record{padding:16px 0 0}
+.hx-events{display:grid;gap:8px;max-height:330px;overflow:auto}
+.hx-events>div{display:grid;align-items:baseline;grid-template-columns:76px minmax(95px,.4fr) 1.5fr;gap:8px;line-height:1.6;overflow-wrap:anywhere;font-size:13px}
+@media(max-width:700px){
+  .hx-config .ds-config-top{align-items:center;gap:12px 9px}
+  .hx-config .ds-config-top>.grow{flex:1 1 calc(100% - 50px)}
+  .hx-config .ds-config-top>.btn{margin-left:auto}
+  .hx-config .ds-config-top h2{line-height:1.4}
+  .hx-config .ds-config-top p{max-width:42em}
+  .hx-defaults .field{width:100%}
+  .hx-config .ds-fieldset>div{gap:4px 12px}
+  .hx-model{padding:10px 12px}
+}
+@media(max-width:850px){
+  .hx-defaults{grid-template-columns:1fr 1fr;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .hx-profiles>div{grid-template-columns:1fr auto;gap:6px}
+  .hx-profiles>div>small{grid-row:2;grid-column:1/-1}
+  .hx-events>div{grid-template-columns:70px 1fr}
+  .hx-events>div>span{grid-column:2}
+}
