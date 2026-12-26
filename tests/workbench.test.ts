@@ -70,7 +70,8 @@ after(async()=>{
 test('演示初始数据分属四个部门；每种作品有可预览文件，活动汇总正确',async()=>{
   const s=await admin.state()
   assert.equal(s.view,'admin');assert.equal(s.space,'demo')
-  assert.equal(s.agents.length,10);assert.equal(s.skills.length,36)
+  assert.equal(s.agents.length,10);assert.equal(s.skills.length,39)
+  assert.deepEqual(s.skills.filter(x=>['营销表达','创意研究规划','创意融合'].includes(x.title)).length,3)
   for(const [k,n] of Object.entries({product:3,idea:3,insight:3,live:1}))assert.equal(s.agents.filter(a=>a.kind===k).length,n)
   for(const w of s.works)for(const file of [w.cover,...w.files])assert.ok(existsSync(path.join('public',file)),file)
   assert.ok(s.works.every(w=>w.sources.every(x=>x.startsWith(w.kind+'-'))))

@@ -22,6 +22,8 @@ export function snapshot(db:Store,s:Session,companyExists:boolean):State{
     ...a,title:mask(a.title),origin:undefined,description:hide(a.description),tariffText:a.tariffText&&hide(a.tariffText)
   })
   const members=db.members()
+  const schedules=db.all('ideaSchedules')
+  const target=schedules.find(p=>p.enabled&&p.supply)?.supply
   const points=db.all('marketPoints')
   const blocked=marketExclusions(points)
   const jobs=full?db.db.prepare("SELECT json_remove(payload,'$.trace') AS summary FROM objects WHERE collection='marketJobs' ORDER BY rowid DESC")
@@ -43,8 +45,9 @@ export function snapshot(db:Store,s:Session,companyExists:boolean):State{
     people:members.map(({id,name,photo})=>({id,name,photo})),members:full?members:[],
     styles:db.all('styles').filter(i=>full||i.status==='enabled'&&i.type!=='prompt'&&!i.originalId&&![i.file,...i.images].some(key=>restricted.has(key))).map(i=>({...i,favorites:i.favorites.filter(id=>id===s.member.id)})),
     recommendations:db.all('recommendations'),drafts:db.all('drafts').filter(d=>d.creator===s.member.id),
-    works,assets:full?assets:assets.filter(a=>a.kind!=='idea'||a.state!=='paused').map(a=>!a.creative?a:{...a,creative:{...a.creative,feedback:[]}}),plans:db.all('plans'),materials:full?db.all('materials'):[],
-    ideaConfig:db.all('ideaConfig'),ideaSchedules:full?db.all('ideaSchedules'):[],
+    works,assets:full?assets:assets.filter(a=>a.kind!=='idea'||a.state!=='paused').map(a=>!a.creative?a:{...a,creative:{...a.creative,feedback:[],versions:undefined}}),plans:db.all('plans'),materials:full?db.all('materials'):[],
+    ideaConfig:db.all('ideaConfig'),ideaSchedules:full?schedules:[],
+    ideaTarget:target?{goal:target.goal,reserveDays:target.reserveDays}:undefined,
     marketConfig:[marketConfig(db)],marketSchedules:full?db.all('marketSchedules'):[],
     marketPoints:points.filter(p=>!blocked.ids.has(p.id)&&(full||!p.ignored&&!p.archived)).map(p=>visibleMarketPoint(p,s.member.id,full)),
     marketJobs:jobs,

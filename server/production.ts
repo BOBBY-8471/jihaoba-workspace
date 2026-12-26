@@ -6,6 +6,8 @@ import {renderDesign} from './poster.ts'
 import {campaignCopy,shootingPlan,signature} from './campaign.ts'
 import {linkedIds} from '../shared/promotion.ts'
 import {currentIdeaProducts} from '../shared/creative.ts'
+import {timeReady} from '../shared/ideaLibrary.ts'
+import {dayKey} from '../shared/model.ts'
 import {buildDesign,effectiveBrief} from '../shared/studio.ts'
 import { renderLocal } from './media.ts'
 import { unlink } from 'node:fs/promises'
@@ -17,6 +19,8 @@ export function checkSources(store:Store,kind:Kind,ids:string[],allowInactive=fa
     const source=store.need('assets',id)
     ensure(source.kind===kind,'一次制作只能引用同一个库的资料')
     ensure(kind!=='idea'||source.state!=='paused','请先在创意库采纳创意',409)
+    ensure(kind!=='idea'||timeReady(source,dayKey(Date.now())),'创意已过期或尚未确认有效期',409)
+    ensure(kind!=='idea'||source.creative?.dependency!=='待匹配商品','创意尚待匹配商品，请核实后再制作',409)
     ensure(kind!=='idea'||currentIdeaProducts(source,key=>store.find('assets',key)),'关联商品已变化，需在创意库重新研究',409)
     ensure(allowInactive||source.state==='active','资料已暂停推广、出库或归档，请重新选择',409)
     return source

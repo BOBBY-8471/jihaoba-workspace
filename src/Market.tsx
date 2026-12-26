@@ -3,7 +3,7 @@ import type {ReactNode} from 'react'
 import {ArrowRight,BookOpen,Bot,BriefcaseBusiness,Building2,CalendarClock,ChartNoAxesCombined,ChevronRight,CircleHelp,Ellipsis,FilePenLine,Filter,FolderOpen,Gem,Users,Heart,History,Layers3,LayoutGrid,List,LoaderCircle,Merge,Play,Plus,Radar,RotateCcw,Search,ShieldCheck,Star,Tags,Trash2,TrendingUp,Wallet,X} from 'lucide-react'
 import {dayKey,kinds,relative} from '../shared/model'
 import {activeJob,ideaKnowledge} from '../shared/creative'
-import {budgetBands,discoveryPaths,evidenceTypes,marketCarriers,marketScore,marketSearchText,marketTaxonomy,phoneLevels,purchaseStages,sourceCount,trustLevels,valueGrades,webSources} from '../shared/market'
+import {budgetBands,discoveryPaths,evidenceTypes,marketCarriers,marketRecommendation,marketScore,marketSearchText,marketTaxonomy,phoneLevels,purchaseStages,sourceCount,trustLevels,valueGrades,webSources} from '../shared/market'
 import type {MarketPoint} from '../shared/market'
 import {titles,useApp} from './context'
 import {Button,Dropdown,Empty,Field,Label,PageTitle,SearchBox,Segmented,Select,usePage} from './ui'
@@ -96,6 +96,7 @@ function PointCard({point:p,staff}:{point:MarketPoint;staff:boolean}){
       <Label tone={p.discovery==='直接发现'?'blue':'gray'}>{p.discovery}</Label>
       {p.ratings.length>0?<PointScore point={p}/>:p.topic&&<Label>{p.topic}</Label>}
       <small>{p.origin}</small>
+      {p.review&&<small title={p.review.reason}>{p.review.kind} · 新颖性 {p.review.novelty} · 营销可用性 {p.review.usability}</small>}
     </div>
     <div className="mk-card-footer">
       <Button variant="ghost" icon={BookOpen} onClick={()=>actions.detail(p,'sources')}>{p.sources.length?sourceCount(p)+' 个来源':'查看来源'}</Button>
@@ -200,7 +201,7 @@ function MarketLibrary({staff}:{staff:boolean}){
   const score=(p:MarketPoint)=>marketScore(p.ratings)?.score??-1
   // All results from a research task appear together. Show the strongest ones first within that batch.
   const updated=(p:MarketPoint)=>Math.max(p.updatedAt,finished.get(p.jobIds.at(-1)||'')||0)
-  const value=(p:MarketPoint)=>sort==='高分优先'?score(p):sort==='最新创建'?p.createdAt:sort==='来源最多'?sourceCount(p):updated(p)
+  const value=(p:MarketPoint)=>sort==='综合推荐'?marketRecommendation(p):sort==='高分优先'?score(p):sort==='最新创建'?p.createdAt:sort==='来源最多'?sourceCount(p):updated(p)
   const filtered=list.filter(p=>!f.category||p.category===f.category).sort((a,b)=>value(b)-value(a)||score(b)-score(a)||b.createdAt-a.createdAt)
   const {rows,pager}=usePage(filtered,layout==='grid'?12:15,JSON.stringify([filters,search,sort,layout,shortcut]))
   const moreCount=Object.entries(filters).filter(([k,v])=>v&&!['category','grade','trust'].includes(k)).length
@@ -254,7 +255,7 @@ function MarketLibrary({staff}:{staff:boolean}){
         <div className="mk-sort">
           <span>{shortcut?stats.find(t=>t.key===shortcut)?.label:f.category||f.status||'全部需求'} · {filtered.length} 条</span>
           {Boolean(shortcut||q||Object.values(f).some(Boolean))&&<Button variant="text" onClick={reset}>清除筛选</Button>}
-          <span className="grow"/><Select aria="需求排序" value={sort} options={['更新优先','最新创建','高分优先','来源最多']} onChange={order}/>
+          <span className="grow"/><Select aria="需求排序" value={sort} options={['更新优先','综合推荐','最新创建','高分优先','来源最多']} onChange={order}/>
         </div>
         {rows.length?layout==='grid'?<div className="mk-grid">{rows.map(p=><PointCard key={p.id} point={p} staff={staff}/>)}</div>:<PointList list={rows}/>:
           <div className="box"><Empty icon={hasLibrary?Search:Radar} title={hasLibrary?'没有符合条件的需求':'从一个客户问题开始'}

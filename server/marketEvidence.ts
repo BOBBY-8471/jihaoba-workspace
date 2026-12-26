@@ -18,7 +18,33 @@ function similarity(a:string,b:string){
   const x=grams(a),y=grams(b)
   return 2*[...x].filter(g=>y.has(g)).length/(x.size+y.size)
 }
-const different=(a:string[],b:string[])=>a.length&&b.length&&!a.some(t=>b.includes(t))
+export function sameDecision(a:MarketFields&{aliases?:string[]},b:MarketFields){
+  const title=key(marketTitle(b.title)),scenario=scenarioKey(b.title)
+  return [a.title,...a.aliases||[]].some(t=>key(marketTitle(t))===title||
+    !!scenario&&scenarioKey(t)===scenario&&scenario.length>=6)
+}
+function numericFacts(text:string){
+  return (text.replace(/(\d)[,，](?=\d{3}(?!\d))/g,'$1').match(/\d+(?:\.\d+)?\s*(?:[%％]|万[人次]|[万千]元?|元|倍|轮|人竞拍)|[一二三四五六七八九十百两]+[万千](?!人|家|个|名|条|户|次)(?:多)?元?/g)||[])
+    .map(v=>v.replace(/\s/g,'').replace('％','%').replace(/([万千])元$/,'$1'))
+}
+export function unsupported(text:string,sources:MarketSource[]){
+  const facts=new Set(sources.flatMap(s=>numericFacts(s.quote)))
+  return numericFacts(text).some(v=>!facts.has(v))||
+    /保证升值|稳赚|保值增值|搜索暴涨|全网爆火|改变(?:运势|财运)|必然升值|稳赚不赔/.test(text)
+}
+export function verifiedAttributes(fields:MarketFields,sources:MarketSource[]){
+  const phone=sources.filter(s=>!s.crossIndustry),text=phone.map(s=>s.quote).join(' ')
+  if(!phone.some(s=>s.type==='直接需求'&&s.relation!=='部分支持'&&/(?:预算|能出|求购|想花|打算花|价位在).{0,10}[\d一二三四五六七八九十两]+(?:[.,，]\d+)?\s*(?:万|千|元|[wW])/.test(s.quote)&&
+    !/(?:每月|月租|月费|低消|最低消费|套餐费).{0,5}预算|预算.{0,5}(?:每月|月租|月费|低消|最低消费|套餐费)/.test(s.quote)))fields.band=''
+  if(!text.includes(fields.region.replace(/[市省]$/,'')))fields.region=''
+  fields.carriers=[...new Set(fields.carriers.filter(c=>text.includes(c)))]
+  fields.levels=[...new Set(fields.levels.filter(l=>text.toUpperCase().includes(l)||l!=='个性号码'&&new RegExp('['+l[0]+'零一二三四五六七八'[Number(l[0])]+']连').test(text)))]
+}
+
+export function headingOnly(source:MarketSource){
+  const quote=key(source.quote),title=key(source.title)
+  return !!quote&&(title===quote||quote.length>=8&&title.startsWith(quote))
+}
 // Classify the publisher separately from the event described in an article.
 export function webChannel(url:string,channel:string){
   const host=new URL(url).hostname
@@ -29,15 +55,8 @@ export function webChannel(url:string,channel:string){
 }
 export function matchMarket(existing:MarketPoint[],next:MarketFields&Partial<Pick<MarketPoint,'origin'>>,preferred=''){
   const goal=groupKey(next.title)
-  const normalized=key(marketTitle(next.title))
-  const scenario=next.origin==='AI 假设'?scenarioKey(next.title):''
   const ranked=existing.filter(p=>p.origin!=='演示示例'&&!p.archived).map(p=>{
-    const names=[p.title,...p.aliases]
-    if(scenario&&names.some(t=>similarity(scenarioKey(t),scenario)>=.8))return {p,score:1}
-    const exact=names.some(t=>key(marketTitle(t))===normalized)
-    if((p.region&&next.region&&!p.region.includes(next.region)&&!next.region.includes(p.region))||
-      different(p.levels,next.levels)||different(p.carriers,next.carriers)||p.band&&next.band&&p.band!==next.band)return {p,score:0}
-    if(exact)return {p,score:1}
+    if(sameDecision(p,next))return {p,score:1}
     const title=similarity(groupKey(p.title),goal),body=similarity(groupKey(p.need),groupKey(next.need))
     const sameTopic=p.category===next.category&&!!p.topic&&p.topic===next.topic
     const suggested=p.id===preferred
@@ -80,7 +99,7 @@ export function combineSources(a:MarketSource[],b:MarketSource[]){
 export function assess(sources:MarketSource[]):{confidence:Confidence;type:EvidenceType}{
   const originals:MarketSource[]=[]
   for(const source of sources){
-    if(!source.quote||source.crossIndustry||source.type==='潜在需求')continue
+    if(!source.quote||source.crossIndustry||source.relation==='部分支持'||source.type==='潜在需求')continue
     if(originals.some(s=>similarity(key(s.quote),key(source.quote))>.78||
       s.url&&source.url&&similarity(key(s.title),key(source.title))>.87))continue
     originals.push(source)
@@ -97,7 +116,7 @@ export function assess(sources:MarketSource[]):{confidence:Confidence;type:Evide
 const extraSpend=/加价|加钱|溢价|多(?:花|出|付|给|掏)|加(?:点|些)?预算|(?:提高|增加|追加|上调|放宽)(?:了)?预算|预算(?:提高|增加|上调|追加|翻倍|从.{1,12}到)/
 export function discover(sources:MarketSource[],path?:DiscoveryPath,claim?:Pick<MarketFields,'title'|'need'>):Pick<MarketPoint,'confidence'|'type'|'discovery'>{
   const relevant=claim&&extraSpend.test(claim.title+' '+claim.need)?sources.filter(s=>extraSpend.test(s.quote)):sources
-  const observed=relevant.some(s=>!s.crossIndustry&&!!s.quote&&(s.type==='直接需求'||s.type==='事件驱动需求'))
+  const observed=relevant.some(s=>!s.crossIndustry&&s.relation!=='部分支持'&&!!s.quote&&(s.type==='直接需求'||s.type==='事件驱动需求'))
   if(!observed||path==='潜在推理')return {discovery:'潜在推理',type:'潜在需求',confidence:'待验证'}
   return {...assess(relevant),discovery:'直接发现'}
 }

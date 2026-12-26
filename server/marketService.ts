@@ -52,6 +52,7 @@ export function visibleMarketJob(job:MarketJob,blocked:ReturnType<typeof marketE
     job.plan=''
     job.request={...r,focus:'',audience:'',categories:[],region:'',seedId:''}
   }
+  if(job.lens&&(job.restricted||customerIssue(Object.values(job.lens).join('。'),job.lens.customer)))delete job.lens
   const t=job.trace
   if(!t)return job
   const titles=new Set(blocked.titles)
@@ -64,6 +65,11 @@ export function visibleMarketJob(job:MarketJob,blocked:ReturnType<typeof marketE
   if(withdrawn){t.withdrawn=withdrawn;t.saved=saved}
   const hidden='已拦截的历史内容'
   const safe=(text:string)=>customerIssue(text)||titles.has(text.split(' · ')[0])?hidden:text
+  const eligible=(text:string)=>safe(text)!==hidden
+  if(t.recalled)t.recalled=t.recalled.filter(v=>!blocked.ids.has(v.id)&&eligible(v.title))
+  if(t.reviews)t.reviews=t.reviews.filter(v=>eligible(v.title)&&(!v.target||eligible(v.target))&&
+    (!v.relatedId||!blocked.ids.has(v.relatedId))&&eligible(v.reason)&&eligible(v.discarded||'')&&v.evidence.every(e=>eligible(e.reason)))
+    .map(v=>({...v,matches:v.matches.filter(eligible)}))
   t.events=t.events.map(e=>({...e,detail:safe(e.detail)}))
   t.skipped=t.skipped.map(row=>titles.has(row.title)||customerIssue(row.title+'。'+row.reason)?{title:'已拦截',reason:'不符合终端客户研究要求'}:row)
   t.results=t.results.filter(row=>!customerIssue([row.title,row.snippet,row.query].join('。')))
@@ -72,6 +78,8 @@ export function visibleMarketJob(job:MarketJob,blocked:ReturnType<typeof marketE
   if(t.followUp&&(blocked.ids.has(t.followUp.id)||customerIssue(t.followUp.title+'。'+t.followUp.question)))delete t.followUp
   const c=t.context
   if(c){
+    if(c.recentPlans)c.recentPlans=c.recentPlans.filter(eligible)
+    if(c.distribution)c.distribution=c.distribution.filter(eligible)
     c.recent=c.recent.filter(s=>!titles.has(s.replace(/^已忽略 · /,''))&&!customerIssue(s))
     if(c.recentSearches)c.recentSearches=c.recentSearches.filter(s=>!customerIssue(s))
     if(c.customerCoverage)c.customerCoverage=c.customerCoverage.filter(s=>!resellerAudience(s))

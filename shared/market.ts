@@ -86,7 +86,22 @@ export const marketModes=['AI 自主探索','指定方向研究','自定义研�
 export const customerTypes=[...customerChecks.map(([name])=>name),'企业经营者','创业者','中小企业主','商贸从业者','工程行业客户','高端商务人士','企业机构','高端礼赠客户','靓号爱好者','个人品牌从业者']
 export const budgetBands=['1 万元以下','1–3 万元','3–5 万元','5–10 万元','10–30 万元','30–100 万元','100 万元以上'] as const
 export const phoneLevels=['4A','5A','6A','7A','8A','个性号码'] as const
-export const leadTargets={快速:2,标准:4,深度:6} as const
+// An upper bound on the entire batch, including evidence for existing cards.
+export const marketLimits={快速:2,标准:4,深度:6} as const
+export const findings=['新增核心需求','新增细分场景','深化已有需求','重复跳过'] as const
+export type Finding=typeof findings[number]
+export const relations=['直接支持','部分支持','跨行业类比','无关'] as const
+export type Relation=typeof relations[number]
+export type MarketReview={
+  kind:Finding;novelty:number;usability:number;reason:string;relatedId?:string
+}
+export type ResearchLens={
+  customer:string;capacity:string;motive:string;phase:string;trigger:string;scene:string;method:string
+}
+export type ReviewEntry=MarketReview & {
+  code:string;title:string;matches:string[];target?:string;discarded?:string
+  evidence:{ref:string;relation:Relation;reason:string}[]
+}
 // Titles are read outside the library too. Do not change source passages or manual notes.
 export function marketTitle(raw:string){
   const title=raw.trim()
@@ -130,7 +145,7 @@ export function marketScore(ratings:Rating[],legacy=false){
 }
 export type MarketSource={
   title:string;url:string;quote:string;published:string;accessed:number;channel:string;type:EvidenceType
-  jobId:string;reason:string;fromResearch?:boolean;crossIndustry?:boolean
+  jobId:string;reason:string;fromResearch?:boolean;crossIndustry?:boolean;relation?:Relation
 }
 export function sourceCount(p:MarketPoint){
   return new Set(p.sources.map((s,i)=>s.url||'manual-'+i)).size
@@ -147,6 +162,7 @@ export const emptyMarketFields=(category:string):MarketFields=>({
   title:'',category,topic:'',audience:'',voice:'',decision:'',scene:'',need:'',pain:'',cause:'',fit:'',next:'',stage:'',band:'',levels:[],carriers:[],region:'',ratings:[]
 })
 export interface MarketPoint extends Base,MarketFields{
+  review?:MarketReview
   origin:'AI 联网研究'|'AI 假设'|'人工录入'|'演示示例'
   discovery:DiscoveryPath
   scoring?:'分客群'
@@ -154,6 +170,12 @@ export interface MarketPoint extends Base,MarketFields{
   previousRatings?:Rating[];previousAdjusted?:boolean;archived?:'历史服务问题'|'旧版示例'|PolicyIssue
   ignored:boolean;starredBy:string[];sources:MarketSource[];type:EvidenceType;confidence:Confidence
   jobIds:string[];adjusted:boolean;aliases:string[]
+}
+// Keep the business grade independent. Unreviewed legacy cards retain their business score.
+export function marketRecommendation(p:MarketPoint){
+  const value=marketScore(p.ratings)?.score
+  if(value===undefined)return -1
+  return p.review?(value*6+p.review.novelty*2+p.review.usability*2)/10:value
 }
 export function marketSearchText(p:MarketPoint){
   return [p.title,p.origin,p.voice,p.decision,p.discovery,p.need,p.pain,p.topic,p.category,p.cause,p.fit,p.next,p.region,p.audience,p.scene,p.stage,p.band,p.type,
@@ -183,23 +205,26 @@ export const blankMarketRequest=(settings=marketDefaults):MarketRequest=>{
 export function originalOnly(r:MarketRequest){
   return /(?:仅|只)(?:查找|寻找|需要|限|找|要|看|查|收录|接受|研究|用|提取|保留|基于|根据|使用|采信|引用)[^，。？！；\n]{0,12}(?:原文|真实|实证|证据|访谈|原话|成交记录|咨询记录)|(?:禁止|不要|不允许|不接受|无需|不做|不含|不用|拒绝)[^，。？！；\n]{0,8}(?:假设|推理|推测|推演|编造|猜测)/.test(r.focus)
 }
-export function marketLeadGoal(r:MarketRequest){
-  return r.includeHypotheses&&!originalOnly(r)?leadTargets[r.depth]:0
+export function allowHypotheses(r:MarketRequest){
+  return !!r.includeHypotheses&&!originalOnly(r)
 }
 export type MarketTrace=Pick<IdeaTrace,'events'|'results'|'pages'|'skipped'>&{
   context?:MarketContext;crossIndustryRefs?:string[]
+  recalled?:{id:string;title:string}[];reviews?:ReviewEntry[];stoppedSearch?:boolean
   followUp?:FollowUpQuestion;withdrawn?:number
-  saved:{id:string;title:string;need?:string;decision?:string;question?:string;discovery?:DiscoveryPath;hypothesis?:boolean;reason:string;merged:boolean;added:number;confidence:Confidence;score:number|null;refs:string[]}[]
+  saved:{id:string;title:string;need?:string;decision?:string;question?:string;discovery?:DiscoveryPath;hypothesis?:boolean;reason:string;merged:boolean;added:number;confidence:Confidence;score:number|null;refs:string[];review?:MarketReview}[]
 }
 export type MarketContext={
   enterprise:string;customers:string;principles:string;inventory:string;instructions:string;skills:string[];coverage:string[];recent:string[]
   business?:string;check?:ReturnType<typeof marketCheck>;customerCoverage?:string[]
   recentSearches?:string[];priorities?:{name:string;weight:number;runs:number}[]
+  recentPlans?:string[];distribution?:string[];opportunities?:string[]
 }
 export interface MarketJob extends Base{
   title:string;request:MarketRequest;previousId:string;status:JobStatus;step:string;startedAt:number;endedAt:number;error:string
   scheduledDay?:string
   direction?:string;plan?:string;version?:number;restricted?:boolean
+  lens?:ResearchLens;limit?:number;core?:number;scenarios?:number;duplicates?:number
   leadGoal?:number;hypotheses?:number;shortfall?:string
   model:string;inputTokens:number;outputTokens:number;searches:number;reads:number;pages:number;estimate:number;modelCost:number
   found:number;created:number;merged:number;pending:number;trace?:MarketTrace

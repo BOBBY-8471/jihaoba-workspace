@@ -31,6 +31,8 @@ function Ratings({point}:{point:MarketPoint}){
   return <div className="stack">
     {score?<div className="mk-grade"><strong>{score.grade}</strong><div><h2>{score.score} 分 · {['核心商业需求','高价值市场需求','常规市场需求','潜在市场需求','低匹配需求']['SABCD'.indexOf(score.grade)]}</h2><small>{adjusted?'人工评分':'AI 评估'} · 系统按六项权重计算，证据可信度单独显示。</small></div></div>:
       <Empty title="尚未评分" detail="编辑需求可以填写六项分数与判断依据。"/>}
+    {point.review&&<Note><b>{point.review.kind} · 研究新颖性 {point.review.novelty} · 营销可用性 {point.review.usability}</b>
+      <p>{point.review.reason}</p><small>综合推荐按商业价值 60%、研究新颖性 20%、营销可用性 20% 排序。未复核的旧卡沿用原商业分。</small></Note>}
     {oldScore&&<small>保留调整前的评分和理由。新研究与重新评分会按客群、成交机会和资源承接能力判断。</small>}
     <details className="mk-fold"><summary>查看当前评分标准<ChevronDown size={16}/></summary>
       <p>{scoringPrinciple}</p>
@@ -58,7 +60,7 @@ function PointDetail({p,initial}:{p:MarketPoint;initial?:string}){
     <div className="stack">
       <div><h2 className="mk-detail-title">{p.title}</h2><div className="wrap">
         <Label tone="blue">{p.category}</Label>{p.topic&&<Label>{p.topic}</Label>}<Label>{p.discovery}</Label>{p.archived&&<Label>{p.archived}</Label>}
-        <PointTrust point={p}/><PointScore point={p}/>{p.ignored&&<Label>已忽略</Label>}
+        <PointTrust point={p}/><PointScore point={p}/>{p.review&&<Label>{p.review.kind}</Label>}{p.ignored&&<Label>已忽略</Label>}
       </div></div>
       {p.origin==='演示示例'&&<Note>这是演示空间中的需求示例，未经过联网验证。</Note>}
       {p.origin==='AI 假设'&&<Note>{p.sources.length?'这条线索最初由 AI 推演。后续补充的依据可在「证据来源」核对。':'这条线索由 AI 根据业务场景推演，尚无可核对的原文。可按「待验证方向」核实。'}</Note>}
@@ -81,7 +83,7 @@ function PointDetail({p,initial}:{p:MarketPoint;initial?:string}){
         {!!p.sources.length&&p.discovery==='潜在推理'&&<Note>以下资料用于提出假设，尚不能证明靓号客户有相同的购买动机。模拟独白不属于原文。</Note>}
         {!p.sources.length&&<Empty title="还没有原始依据" detail="可以在编辑中补充经营观察，也可以发起深入研究寻找公开原文。"/>}
         {p.sources.map((v,i)=><article key={i} className="idea-source">
-          <div className="wrap"><Label tone="blue">{v.channel}</Label><Label>{v.type}</Label>{v.crossIndustry&&<Label tone="orange">跨行业参考</Label>}<small>{v.jobId||v.fromResearch?'联网原文':'人工录入'}</small></div>
+          <div className="wrap"><Label tone="blue">{v.channel}</Label><Label>{v.type}</Label>{v.relation?<Label>{v.relation}</Label>:v.crossIndustry&&<Label tone="orange">跨行业参考</Label>}<small>{v.jobId||v.fromResearch?'联网原文':'人工录入'}</small></div>
           {v.url?<a href={v.url} target="_blank" rel="noreferrer">{v.title} <ArrowUpRight size={15}/></a>:<b>{v.title}</b>}
           <small>{v.url&&new URL(v.url).hostname+' · '}{v.published&&'发布于 '+publication(v.published)+' · '}{stamp(v.accessed)} {v.jobId||v.fromResearch?'阅读':'录入'}</small>
           {v.quote&&<blockquote>{v.quote}</blockquote>}

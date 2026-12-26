@@ -6,10 +6,10 @@ export const ideaCategories=['认知反差','消费冲突','社会话题','情�
 export const audiences=['企业主及创业者','高管及商务人士','高净值个人消费者','靓号升级客户','个性化及纪念型客户'] as const
 export const purposes=['品牌传播','精准获客','日常销售','娱乐互动','流量曝光','需求激发','价值教育','信任建立','咨询转化','老客升级'] as const
 export const grades=['优先推荐','推荐保留','建议优化','不建议采用'] as const
-export const dependencies=['无需商品','可选商品','必须关联'] as const
-export const origins=['人工灵感','AI 自主构思','AI 联网研究','AI 完善','AI 延伸'] as const
+export const dependencies=['无需商品','可选商品','必须关联','待匹配商品'] as const
+export const origins=['人工灵感','AI 自主构思','AI 联网研究','AI 完善','AI 延伸','AI 融合','AI 改写'] as const
 export const webModes=['自主研究','同行研究','社会热点研究','名人话题研究','跨行业研究','营销节点研究','热门玩法研究','数字文化研究'] as const
-export const thinkModes=['自由构思','指定方向','创意延伸','营销节点','商品特征','完善灵感'] as const
+export const thinkModes=['自由构思','指定方向','创意延伸','创意融合','营销节点','商品特征','完善灵感','营销改写'] as const
 export const depths=['快速','标准','深度'] as const
 export const timeRanges=['AI 判断','近7天','近30天','未来30天','自定义'] as const
 export const productModes=['AI 判断','无需商品','结合商品库'] as const
@@ -35,6 +35,7 @@ export type IdeaRequest={
   // 'local' only occurs in historical tasks. New submissions must use DeepSeek.
   provider:'local'|'deepseek'
   channel:'think'|'web'; mode:typeof webModes[number]|typeof thinkModes[number]
+  partnerIds?:string[];autoSeed?:boolean;part?:typeof rewriteParts[number]
   seedId:string; audience:string; purpose:Purpose|''; categories:string[]; focus:string; subject:string
   novelty:typeof noveltyLevels[number]; product:typeof productModes[number]; count:number
   depth:typeof depths[number]; range:typeof timeRanges[number]; from:string; to:string
@@ -46,6 +47,36 @@ export const blankRequest=(channel:IdeaRequest['channel']='think'):IdeaRequest=>
 })
 export const webLimits={快速:{rounds:1,reads:2},标准:{rounds:2,reads:4},深度:{rounds:3,reads:6}}
 export type Source={ref:string;title:string;url:string;published:string;excerpt:string;accessed:number;quote?:string}
+export const rewriteParts=['标题与正文','仅标题','仅正文'] as const
+export const strategies=['自主创新','外部灵感研究','优秀创意延伸','创意交叉融合'] as const
+export type Strategy=typeof strategies[number]
+export type SupplyPolicy={
+  goal:number;maxRounds:number;reserveDays:number;strategies:Strategy[]
+  refill:boolean;explore:boolean;draw:boolean
+}
+export const defaultSupply=():SupplyPolicy=>({goal:5,maxRounds:8,reserveDays:7,strategies:[...strategies],refill:true,explore:true,draw:true})
+export type SupplyRound={
+  day:string;round:number;policy:SupplyPolicy;limit:number;template:IdeaRequest;revision?:string
+  strategy?:Strategy;plan?:string;effective?:string[];today?:number;ready?:number;consumed?:number
+  drawn?:string[];gap?:number;stop?:string;next?:string
+}
+export const valueWeights={吸引力:30,新颖度:25,业务相关:20,客群适配:15,制作可行:10} as const
+export const copyWeights={标题吸引力:30,标题清晰度:25,正文可读性:20,内容具体:15,题文一致:10} as const
+export const ideaKinds=['全新','有效延伸','创意融合','普通变体','表达修订'] as const
+export type IdeaAudit={
+  value:number;copy:number;valueScores:Record<keyof typeof valueWeights,number>
+  copyScores:Record<keyof typeof copyWeights,number>;kind:typeof ideaKinds[number]
+  expression:string
+}
+export type IdeaBrief={
+  concept:string;plan:string;assumption:string;match:string;difference:string
+  contributions:string[];action:string
+}
+export type CopyVersion={title:string;description:string;at:number;jobId:string;audit?:IdeaAudit}
+export type RevisionDraft={
+  sourceId:string;sourceVersion:number;title:string;description:string;brief:IdeaBrief
+  audit:IdeaAudit;grade:Grade;reason:string;appliedAt?:number
+}
 export type IdeaAnalysis={
   mechanism?:string;foundation?:typeof foundations[number];scores?:IdeaScores;score?:number
   finding?:string;event?:IdeaEvent;priceBands?:string[]
@@ -59,6 +90,9 @@ export const emptyAnalysis=():IdeaAnalysis=>({
 })
 export type Creative=IdeaAnalysis & {
   categories:string[]; origin:Origin; link:string; note:string; jobId:string; parentId:string
+  parents?:string[];brief?:IdeaBrief;audit?:IdeaAudit;versions?:CopyVersion[]
+  adoptedAt?:number;featured?:boolean;extendable?:boolean;usedAt?:number;drawnAt?:number
+  expiresOn?:string;needsDate?:boolean;editedAt?:number
   eventDate?:string
   feedback:{text:string;at:number;actor:string}[]
 }
@@ -68,9 +102,10 @@ export function creativeOf(a:Asset):Creative{
   return {...emptyAnalysis(),categories:[legacy[a.category]||a.category],origin:'人工灵感',link:'',note:'',jobId:'',parentId:'',feedback:[],
     directions:a.topic?[a.topic]:[]}
 }
-export const ideaStatus=(a:Asset)=>a.state==='out'?'已停用':a.state==='paused'?'待确认':a.creative?.jobId?'已采纳':'已收录'
+export const ideaStatus=(a:Asset)=>a.state==='out'?'已停用':a.state==='paused'?'待确认':a.creative?.adoptedAt?'已采纳':'已收录'
 export function currentIdeaProducts(idea:Asset,lookup:(id:string)=>Asset|undefined){
   const meta=idea.creative
+  if(meta?.dependency==='待匹配商品')return false
   if(meta?.dependency!=='必须关联')return true
   return meta.products.length>0&&meta.products.every(({id,version})=>{
     const item=lookup(id)
@@ -98,13 +133,14 @@ export const analysisLabels={motivation:'客户心理',scene:'触发场景',hook
 export type IdeaConfig=Base & {custom:string[]}
 export type IdeaSchedule=Base & {
   title:string; enabled:boolean; weekdays:number[]; time:string; request:IdeaRequest; review:boolean
+  supply?:SupplyPolicy;revision?:string
   nextAt:number; lastAt:number; lastJob:string
 }
 export const jobLabels={queued:'排队中',running:'研究中',done:'已完成',failed:'失败',cancelled:'已终止'}
 export type JobStatus=keyof typeof jobLabels
 export const activeJob=(j:{status:JobStatus})=>j.status==='running'||j.status==='queued'
 export type IdeaTrace={
-  candidates?:{title:string;description:string;hook:string;value:string;grade:Grade|'';score?:number;reason:string;refs:string[];result:string}[]
+  candidates?:{title:string;description:string;hook:string;value:string;grade:Grade|'';score?:number;reason:string;refs:string[];result:string;brief?:IdeaBrief;audit?:IdeaAudit;id?:string}[]
   pending?:string[]
   products?:{ref:string;info:string}[]
   events:{at:number;step:string;detail:string}[]
@@ -115,11 +151,14 @@ export type IdeaTrace={
 }
 export type IdeaJob=Base & {
   request:IdeaRequest; origin:Origin; status:JobStatus; step:string; startedAt:number; endedAt:number; error:string
+  supply?:SupplyRound;revision?:RevisionDraft;chosen?:string[];auto?:boolean
   scheduleId:string; review:boolean; previousId:string; resultIds:string[]; model:string
   inputTokens:number; outputTokens:number; searches:number; reads:number; estimate:number; modelCost:number
   trace?:IdeaTrace
 }
 export function originOf(r:IdeaRequest):Origin{
+  if(r.mode==='创意融合')return 'AI 融合'
+  if(r.mode==='营销改写')return 'AI 改写'
   return r.channel==='web'?'AI 联网研究':r.mode==='创意延伸'?'AI 延伸':r.mode==='完善灵感'?'AI 完善':'AI 自主构思'
 }
 export function categoriesFor(custom:string[]=[]){return [...new Set([...ideaCategories,...custom])]}

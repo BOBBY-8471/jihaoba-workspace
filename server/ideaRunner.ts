@@ -1,17 +1,18 @@
 import {z} from 'zod'
 import {activeJob,originOf} from '../shared/creative.ts'
 import type {IdeaJob,IdeaRequest,IdeaSchedule} from '../shared/creative.ts'
-import {isAdmin} from '../shared/model.ts'
+import {dayKey,isAdmin} from '../shared/model.ts'
 import {Store,Problem,ensure,uid} from './database.ts'
 import type {Session} from './database.ts'
-import {ideaAdmin,nextRun,requestSchema} from './ideaService.ts'
+import {dailyAllowance,planRound,settleSupply,startSupply} from './ideaSupply.ts'
+import {ideaAdmin,nextRun,requestSchema,supplySchema,checkSupply} from './ideaService.ts'
 import {exactDuplicate,prepareIdea,researchIdeas} from './ideaResearch.ts'
 import {ideaTools,cloudTools} from './ideaTools.ts'
 import type {IdeaTools} from './ideaTools.ts'
 import {createKeyStore} from './ideaWebKeys.ts'
 import {setupHint} from './deepSeek.ts'
 
-const submission=z.object({request:requestSchema,paid:z.boolean().optional(),previousId:z.string().max(64).optional()})
+const submission=z.object({request:requestSchema,supply:supplySchema.optional(),paid:z.boolean().optional(),previousId:z.string().max(64).optional()})
 function makeJob(request:IdeaRequest,creator:string,now:number,tools:IdeaTools,schedule?:IdeaSchedule,previousId=''):IdeaJob{
   return {id:uid(),creator,request,createdAt:now,updatedAt:now,startedAt:0,endedAt:0,
     status:'queued',step:'排队中',origin:originOf(request),scheduleId:schedule?.id||'',review:schedule?.review??true,previousId,
@@ -38,9 +39,11 @@ function active(db:Store){
 function canRun(db:Store,job:IdeaJob){
   const owner=db.member(job.creator)
   ensure(owner.enabled&&isAdmin(owner),'任务发起人已失去管理权限。',403)
+  if(job.supply)ensure(job.supply.day===dayKey(Date.now()),'已跨日，停止上一日供给。',409)
   if(job.scheduleId){
     const plan=db.find('ideaSchedules',job.scheduleId)
     ensure(plan?.enabled&&plan.creator===job.creator,'定时计划已停用或删除。',409)
+    if(job.supply)ensure(plan.revision===job.supply.revision&&plan.supply,'供给计划已变更，停止旧任务。',409)
   }
 }
 export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporaryOnly=false,keyFactory=()=>createKeyStore(temporaryOnly?null:undefined)){
@@ -69,7 +72,7 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
   }
   const enqueue=(db:Store,s:Session,input:unknown)=>{
     ideaAdmin(s)
-    const {request,paid,previousId}=submission.parse(input)
+    const {request,paid,previousId,supply}=submission.parse(input)
     ensure(paid,'请先确认本次外部服务费用。')
     verifyWeb(db,request)
     const job=db.write(()=>{
@@ -78,6 +81,11 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
       ensure(pending.length<8,'研究队列已满，请稍后再试。',409)
       ensure(!pending.some(j=>JSON.stringify(j.request)===JSON.stringify(request)),'已有相同的研究任务正在处理。',409)
       const j=makeJob(request,s.member.id,Date.now(),resolveTools(db,request),undefined,previousId)
+      if(supply){
+        checkSupply(request)
+        ensure(request.budget>0,'请设置每日消耗上限')
+        startSupply(db,j,supply)
+      }
       prepareIdea(db,j)
       db.put('ideaJobs',j)
       db.log(j.creator,'启动创意研究',j.id,j.request.mode,j.origin)
@@ -94,6 +102,23 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
       end(db,job,'cancelled','管理员终止了研究，未写入新创意。')
     })
     if(running.get(db)?.job.id===id)running.get(db)?.controller.abort()
+  }
+  // End each round and enqueue its successor in the same transaction. Stop
+  // rather than replaying a paid call after cancellation or a stale lease.
+  function advance(db:Store,job:IdeaJob,recoverable=false){
+    const s=job.supply
+    if(!s)return
+    if(settleSupply(db,job,recoverable)){
+      const plan=job.scheduleId?db.need('ideaSchedules',job.scheduleId):undefined
+      const follow=makeJob(s.template,job.creator,Date.now(),resolveTools(db,s.template),plan)
+      startSupply(db,follow,s.policy,s.revision)
+      db.put('ideaJobs',follow)
+      if(plan)db.put('ideaSchedules',{...plan,lastJob:follow.id})
+      s.next=follow.id
+      db.log(job.creator,'补充创意',follow.id,'持续创意供给','第 '+follow.supply!.round+' 轮')
+    }
+    update(job,job.step,'有效新增 '+(s.today||0)+' · 确认可用 '+(s.ready||0)+' · 调用储备 '+(s.drawn?.length||0)+' · 缺口 '+(s.gap||0)+' · '+(s.stop||'继续补充'))
+    db.put('ideaJobs',job)
   }
   async function execute(db:Store,job:IdeaJob,controller:AbortController){
     const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(job.request.depth==='深度'?1500000:900000)])
@@ -113,7 +138,21 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
     }
     try{
       verifyWeb(db,job.request)
-      const {saved,contextVersion}=await researchIdeas(db,{job,signal,tools:resolveTools(db,job.request),event})
+      check()
+      const context={job,signal,tools:resolveTools(db,job.request),event}
+      if(job.supply||job.request.autoSeed){
+        job.auto=true
+        const run=await planRound(db,context)
+        if(!run){
+          db.write(()=>{
+            check()
+            end(db,job,'done',job.supply!.stop!)
+            advance(db,job)
+          })
+          return
+        }
+      }
+      const {saved,contextVersion}=await researchIdeas(db,context)
       signal.throwIfAborted()
       db.write(()=>{
         check()
@@ -147,8 +186,13 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
           current.ideas.push(a)
           trace.saved.push({id:a.id,title:a.title,reason:meta.reason})
         }
+        if(job.request.mode==='营销改写'){
+          end(db,job,'done',job.revision?'改写已完成，请比较两个版本。':'改写未通过，已保留原文。')
+          return
+        }
         update(job,'写入创意库','新增 '+job.resultIds.length+' 条 · 过滤 '+trace.skipped.length+' 条')
         end(db,job,'done',job.resultIds.length?'新增 '+job.resultIds.length+' 条创意。':'没有可保留的新创意，请查看过滤原因。')
+        advance(db,job)
       })
     }catch(e){
       if(closed||controller.signal.aborted)return
@@ -158,7 +202,13 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
         if(db.find('ideaJobs',job.id)?.status==='running'){
           job.resultIds=[]
           job.trace!.saved=[]
+          job.revision=undefined
           end(db,job,'failed',message)
+          if(job.supply&&!signal.aborted){
+            let allowed=true
+            try{canRun(db,job)}catch{allowed=false}
+            if(allowed)advance(db,job,/未取得可核实|模型返回字段|规划未选择|研究规划含/.test(message))
+          }
         }
       })
     }
@@ -214,7 +264,16 @@ export function ideaRunner(databases:Store[],tools:IdeaTools=ideaTools,temporary
             db.log(live.creator,'跳过重复计划',live.id,live.title,'上一轮仍在运行')
             return
           }
+          if(live.supply){
+            const {reason}=dailyAllowance(db,dayKey(now),live.request.budget,live.supply)
+            if(reason){
+              db.put('ideaSchedules',{...live,updatedAt:now,nextAt})
+              db.log(live.creator,'跳过供给计划',live.id,live.title,reason)
+              return
+            }
+          }
           const job=makeJob(live.request,live.creator,now,resolveTools(db,live.request),live)
+          if(live.supply)startSupply(db,job,live.supply,live.revision)
           db.put('ideaSchedules',{...live,lastAt:now,lastJob:job.id,updatedAt:now,nextAt})
           db.put('ideaJobs',job)
           db.log(job.creator,'定时创意研究',job.id,live.title)

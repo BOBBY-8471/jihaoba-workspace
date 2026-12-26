@@ -39,8 +39,8 @@ export function MarketRecords(){
           <small>{by(j)} · {j.request.depth} · {j.model}</small>
           <small className="ellipsis" title={j.plan}>{j.plan||marketScope(j.request)||'中国大陆 · 中高端手机靓号'}</small>
         </div>
-        <div><b>新增 {j.created} · 合并 {j.merged}</b>
-          {!!j.leadGoal&&<small>有原文 {j.created-(j.hypotheses||0)} · AI 假设 {j.hypotheses||0}</small>}
+        <div><b>新增 {j.created} · {j.limit?'深化':'合并'} {j.merged}</b>
+          {!!(j.limit||j.leadGoal)&&<small>有原文 {j.created-(j.hypotheses||0)} · AI 假设 {j.hypotheses||0}</small>}
           <small>候选 {j.found} · 待验证 {j.pending}</small><small>搜索 {j.searches} 次 · 有效原文 {j.pages} 页</small></div>
         <div><b>{stamp(j.startedAt)}</b><small>{elapsed(j,s.now)} · {j.inputTokens+j.outputTokens} tokens</small><small>预估 ¥{money(j.estimate)}</small></div>
         <ChevronRight size={18}/>
@@ -83,19 +83,22 @@ export function MarketTask({id}:{id:string}){
       {(job.plan||r.focus||marketScope(r))&&<div className="mk-background mk-plan">
         <div><b>发起人要求</b><p>{[r.focus,marketScope(r)].filter(Boolean).join(' · ')||'无指定问题，由研究员自主选题'}</p></div>
         {job.plan&&<div><b>研究员选题</b><p>{job.plan}</p></div>}
+        {job.lens&&<><div><b>研究对象</b><p>{job.lens.customer} · {job.lens.capacity}（研究假定）· {job.lens.phase}</p></div>
+          <div><b>动机与场景</b><p>{job.lens.motive} · {job.lens.trigger} · {job.lens.scene}</p></div>
+          <div><b>研究方法</b><p>{job.lens.method}</p></div></>}
         {job.direction&&marketMode(r)!=='AI 自主探索'&&<div><b>研究方向</b><p>{job.direction}</p></div>}
       </div>}
       <ErrorText text={task.error||error||job.error}/>
       <div className="idea-stats">
-        <div><small>新增 / 合并</small><b>{job.created} / {job.merged}</b></div>
+        <div><small>新增 / {job.limit?'深化':'合并'}</small><b>{job.created} / {job.merged}</b></div>
         <div><small>候选 / 待验证</small><b>{job.found} / {job.pending}</b></div>
         <div><small>搜索 / 有效原文</small><b>{job.searches} 次 / {job.pages} 页</b></div>
         <div><small>预估费用 / 上限</small><b>¥{money(job.estimate)} / ¥{money(r.budget)}</b></div>
       </div>
-      {!!job.leadGoal&&(live||job.status==='done')&&<Note tone={job.shortfall?'warn':live?'info':'green'}>
-        {live?'本轮目标新增 '+job.leadGoal+' 条，合并不计入。':<>
-          <b>目标新增 {job.leadGoal} 条，实际新增 {job.created} 条</b> · 有原文 {job.created-(job.hypotheses||0)} 条，AI 假设 {job.hypotheses||0} 条。
-          {!!job.merged&&<>另有 {job.merged} 条补充了旧需求的依据。</>}
+      {!!(job.limit||job.leadGoal)&&(live||job.status==='done')&&<Note tone={job.shortfall?'warn':live?'info':'green'}>
+        {live?'正在核对公开资料和历史需求。':<>
+          {job.limit&&<p><b>新增核心 {job.core} · 新增细分 {job.scenarios} · 深化 {job.merged} · 重复跳过 {job.duplicates}</b></p>}
+          新增 {job.created} 条，其中有原文 {job.created-(job.hypotheses||0)} 条，AI 假设 {job.hypotheses||0} 条。
           {job.shortfall&&<p>{job.shortfall}</p>}
         </>}
       </Note>}
@@ -119,7 +122,7 @@ export function MarketTask({id}:{id:string}){
           const original=point?.origin==='人工录入'||point?.archived?row.title:marketTitle(row.title)
           const updated=point&&point.id===row.id&&point.title!==original
           return <button type="button" className="outline-row" key={row.id} disabled={!point} onClick={()=>show({type:'marketDetail',id:point?.id})}>
-            <Label tone={row.merged?'blue':row.hypothesis?'orange':'green'}>{row.merged?'合并':row.hypothesis?'AI 假设':'新增'}</Label>
+            <Label tone={row.merged?'blue':row.hypothesis?'orange':'green'}>{row.review?.kind||(row.merged?'合并':row.hypothesis?'AI 假设':'新增')}</Label>
             <span className="grow"><b>{updated?point.title:original}</b>
               {updated&&<small className="mk-block">研究时标题　{original}</small>}
               {row.question&&<small className="mk-block">自检　{row.question}</small>}
@@ -130,6 +133,19 @@ export function MarketTask({id}:{id:string}){
             <ChevronRight size={16}/>
           </button>
         })}</div>}
+      {!!t?.recalled?.length&&<details className="mk-fold"><summary>选题关联的历史需求 · {t.recalled.length} 条<ChevronDown size={15}/></summary>
+        {t.recalled.map(v=><p key={v.id}>{v.title}</p>)}
+      </details>}
+      {!!t?.reviews?.length&&<details className="mk-fold"><summary>语义去重与证据复核 · {t.reviews.length} 条<ChevronDown size={15}/></summary>
+        {t.reviews.map(v=><article key={v.code} className="idea-source">
+          <b>{v.code} · {v.title}</b>
+          <p>{v.discarded&&v.kind!=='重复跳过'?'未收录':v.kind} · 新颖性 {v.novelty} · 营销可用性 {v.usability}</p>
+          {v.target&&<p>对照需求　{v.target}</p>}<p>{v.reason}</p>
+          {v.discarded&&v.discarded!==v.reason&&<p>跳过原因　{v.discarded}</p>}
+          {v.evidence.map(e=><p key={e.ref}>{e.ref} · {e.relation}　{e.reason}</p>)}
+          {!!v.matches.length&&<small>相关旧题　{v.matches.join('、')}</small>}
+        </article>)}
+      </details>}
       {t&&<section className="mk-trace"><h3>执行记录</h3>
         <div className="idea-timeline">{[...t.events].reverse().map((e,i)=><div key={t.events.length-i}>
           <span>{clock(e.at)}:{String(new Date(e.at).getSeconds()).padStart(2,'0')}</span>

@@ -7,6 +7,9 @@ import type {Creative,IdeaRequest,IdeaSchedule} from '../shared/creative.ts'
 import {ensure,uid} from './database.ts'
 import type {Session,Store} from './database.ts'
 import {id,required,str,file,unique} from './validation.ts'
+import {rewriteParts,strategies} from '../shared/creative.ts'
+import {ideaLibrary,ideaParents,requestParents,expired} from '../shared/ideaLibrary.ts'
+import {excludedConcept} from './ideaGuard.ts'
 import {invalidate} from './production.ts'
 
 const price=z.number().finite().nonnegative().max(10000).multipleOf(.0001)
@@ -16,6 +19,7 @@ const dateKey=(s:string)=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.pars
 export const requestSchema=z.object({
   provider:z.literal('deepseek',{error:'工作台仅使用 DeepSeek，请刷新后重试。'}).default('deepseek'),
   channel:z.enum(['think','web']),mode:z.union([z.enum(thinkModes),z.enum(webModes)]),
+  partnerIds:unique(id,3).optional(),autoSeed:z.boolean().optional(),part:z.enum(rewriteParts).optional(),
   audience:str(60),purpose,categories:tags,focus:str(800),subject:str(240),seedId:str(64),product:z.enum(productModes),
   count:z.number().int().min(0).max(ideaLimit),novelty:z.enum(noveltyLevels),depth:z.enum(depths),range:z.enum(timeRanges),
   from:str(10),to:str(10),budget:price,searchRate:price,fetchRate:price
@@ -24,7 +28,11 @@ export const requestSchema=z.object({
   const issue=customerIssue('',r.audience)
   if(issue)bad(policyMessages[issue])
   if(!(r.channel==='web'?webModes:thinkModes as readonly string[]).some(x=>x===r.mode))bad('研究方式与模式不匹配')
-  if(['创意延伸','完善灵感'].includes(r.mode)&&!r.seedId)bad('请选择原始灵感')
+  if((['完善灵感','营销改写'].includes(r.mode)||r.mode==='创意延伸'&&!r.autoSeed)&&!r.seedId)bad('请选择原始灵感')
+  if(r.mode==='营销改写'&&r.count>1)bad('每次只改写一张卡片')
+  if(r.autoSeed&&(!['创意延伸','创意融合'].includes(r.mode)||r.seedId||r.partnerIds?.length))bad('自动选题不能同时指定母题')
+  if(r.partnerIds?.length&&r.mode!=='创意融合')bad('仅融合任务可指定多个母题')
+  if(r.mode==='创意融合'&&!r.autoSeed&&(!r.seedId||!r.partnerIds?.length||r.partnerIds.includes(r.seedId)))bad('请选择 2 至 4 个不同的母题，或启用自动选择')
   if(r.mode==='指定方向'&&!r.focus&&!r.categories.length&&!r.audience&&!r.purpose)bad('请指定一个方向或补充要求')
   if(r.mode==='商品特征'&&r.product==='无需商品')bad('商品特征构思需要使用商品库')
   if(/sk-[\w.-]{8,}/i.test(JSON.stringify(r)))bad('请勿在研究要求中输入密钥')
@@ -36,14 +44,29 @@ export const requestSchema=z.object({
   }
 })
 export function checkRequest(db:Store,r:IdeaRequest){
-  if(r.seedId)ensure(db.find('assets',r.seedId)?.kind==='idea','原始创意不存在，请重新选择')
+  for(const id of requestParents(r)){
+    const item=db.find('assets',id)
+    ensure(item?.kind==='idea','原始创意不存在，请重新选择')
+    ensure(item.state!=='out'&&!excludedConcept(item.title+item.description),'原始创意已停用或属于排除方向',409)
+    if(['创意延伸','创意融合'].includes(r.mode))ensure(item.creative?.extendable!==false&&!expired(item,dayKey(Date.now())),'母题已过期或已暂停延伸',409)
+  }
   const available=categoriesFor(db.find('ideaConfig','categories')?.custom)
   ensure(r.categories.every(c=>available.includes(c)),'分类已发生变化，请重新选择',409)
 }
 export function ideaAdmin(s:Session){
   ensure(s.view==='admin'&&isAdmin(s.member),'创意研究和配置仅限管理端管理员',403)
 }
+export const supplySchema=z.object({
+  goal:z.number().int().min(1).max(100),maxRounds:z.number().int().min(1).max(30),reserveDays:z.number().int().min(1).max(90),
+  strategies:unique(z.enum(strategies),4).refine(a=>a.length>0,'至少开启一种策略'),
+  refill:z.boolean(),explore:z.boolean(),draw:z.boolean()
+})
+export function checkSupply(request:IdeaRequest){
+  ensure(request.mode==='自由构思'&&!requestParents(request).length&&request.product!=='结合商品库','持续供给使用独立构思或按需引用，不接受固定母题或强制选品。')
+  ensure(request.searchRate>0&&request.fetchRate>0,'请填写有效的检索和阅读单价。')
+}
 const scheduleSchema=z.object({
+  supply:supplySchema.optional(),
   title:required(70),time:required(5).regex(/^([01]\d|2[0-3]):[0-5]\d$/),weekdays:unique(z.number().int().min(0).max(6),7).refine(xs=>xs.length>0,'至少选择一天'),
   enabled:z.boolean(),review:z.boolean(),request:requestSchema
 })
@@ -63,7 +86,7 @@ const noteSchema=z.object({
 })
 const ref=z.object({id,updatedAt:z.number()})
 const optionalRef=ref.partial()
-export const ideaActions=new Set(['saveIdea','ideaStatus','ideaFeedback','ideaDelete','ideaCategory','ideaSchedule','deleteIdeaSchedule'])
+export const ideaActions=new Set(['saveIdea','ideaControl','applyIdeaRevision','ideaStatus','ideaFeedback','ideaDelete','ideaCategory','ideaSchedule','deleteIdeaSchedule'])
 export function ideaAction(db:Store,s:Session,action:string,data:unknown,now:number){
   const user=s.member.id,admin=s.view==='admin'&&isAdmin(s.member)
   const base=(old?:Base)=>({id:old?.id||uid(),creator:old?.creator||user,createdAt:old?.createdAt||now,updatedAt:Math.max(now,(old?.updatedAt??0)+1)})
@@ -94,6 +117,17 @@ export function ideaAction(db:Store,s:Session,action:string,data:unknown,now:num
     ensure(categories.every(t=>allowed.includes(t)||meta.categories.includes(t)),'存在无效创意分类')
     const changed=old&&(old.title!==fields.title||old.description!==fields.description||meta.audience!==audience||meta.purpose!==purpose||
       analysis&&Object.keys(analysis).some(key=>JSON.stringify(analysis[key as keyof typeof analysis])!==JSON.stringify(meta[key as keyof typeof analysis])))
+    const copyChanged=old&&(old.title!==fields.title||old.description!==fields.description)
+    if(copyChanged){
+      meta.versions=[{title:old.title,description:old.description,at:old.updatedAt,jobId:meta.jobId,audit:meta.audit},...meta.versions||[]]
+    }
+    if(changed){
+      meta.audit=undefined
+      meta.editedAt=now
+      meta.featured=false
+      meta.adoptedAt=undefined
+      meta.drawnAt=undefined
+    }
     const a:Asset={...(old||blankAsset('idea')),...base(old),...fields,category:categories[0]||'未分类',
       creative:{...meta,...analysis,link,note,audience,purpose,categories,...(changed&&meta.grade?{grade:'' as const,scores:undefined,score:undefined,reason:'人工修订后尚未重新评估。原评估为「'+meta.grade+'」。'+meta.reason}:{})}}
     db.put('assets',a)
@@ -122,10 +156,16 @@ export function ideaAction(db:Store,s:Session,action:string,data:unknown,now:num
     const old=id?db.need('ideaSchedules',id):undefined
     if(old)fresh(old,updatedAt)
     checkRequest(db,fields.request)
+    ensure(fields.request.mode!=='营销改写','改写需要管理员查看对照后手动应用')
+    if(fields.supply){
+      checkSupply(fields.request)
+      ensure(fields.review,'持续供给的创意必须由人工确认')
+      if(fields.enabled)ensure(!db.all('ideaSchedules').some(p=>p.id!==id&&p.enabled&&p.supply),'已启用一个持续供给计划，请编辑原计划',409)
+    }
     if(fields.enabled){
       ensure(paid&&fields.request.budget>0,'启用付费定时任务需要确认费用并设置每次预算')
     }
-    const item={...base(old),...fields,creator:user,nextAt:fields.enabled?nextRun(fields,now):0,lastAt:old?.lastAt||0,lastJob:old?.lastJob||''}
+    const item={...base(old),...fields,revision:uid(),creator:user,nextAt:fields.enabled?nextRun(fields,now):0,lastAt:old?.lastAt||0,lastJob:old?.lastJob||''}
     db.put('ideaSchedules',item)
     db.log(user,'保存创意研究计划',item.id,item.title,fields.enabled?'启用':'停用')
     return {id:item.id}
@@ -139,10 +179,67 @@ export function ideaAction(db:Store,s:Session,action:string,data:unknown,now:num
     return {}
   }
   const a=get(r.id,r.updatedAt),meta=creativeOf(a)
+  if(action==='applyIdeaRevision'){
+    const job=db.need('ideaJobs',z.object({jobId:id}).parse(data).jobId)
+    const revision=job.revision
+    ensure(job.status==='done'&&revision&&!revision.appliedAt&&revision.sourceId===a.id,'没有可应用的改写',409)
+    ensure(revision.sourceVersion===a.updatedAt&&a.state!=='out','原创意已变化，请重新改写',409)
+    ensure(meta.dependency==='待匹配商品'||currentIdeaProducts(a,id=>db.find('assets',id)),'商品资料已变化，不能使用旧报价',409)
+    ensure(!db.all('assets').some(b=>b.kind==='idea'&&b.id!==a.id&&b.title===revision.title),'已有相同营销标题',409)
+    meta.versions=[{title:a.title,description:a.description,at:a.updatedAt,jobId:meta.jobId,audit:meta.audit},...meta.versions||[]]
+    meta.brief={...revision.brief,concept:meta.brief?.concept||revision.brief.concept}
+    meta.audit={...revision.audit,kind:meta.audit?.kind||'表达修订'}
+    meta.score=revision.audit.value
+    meta.scores=undefined
+    meta.grade=revision.grade
+    meta.reason=revision.reason
+    meta.editedAt=undefined
+    revision.appliedAt=now
+    db.put('ideaJobs',{...job,updatedAt:now})
+    db.put('assets',{...a,...base(a),title:revision.title,description:revision.description,creative:meta})
+    db.log(user,'采用营销改写',a.id,revision.title,job.request.part||'标题与正文')
+    return {id:a.id}
+  }
+  if(action==='ideaControl'){
+    const dataIn=z.object({op:z.enum(['featured','extendable','used','expiry','release']),value:z.boolean(),date:str(10).optional()}).parse(data)
+    const {op,value,date}=dataIn
+    ensure(a.state!=='out','停用的创意不能调整使用设置',409)
+    let label=''
+    if(op==='expiry'){
+      ensure(!value||date&&dateKey(date),'请填写正确的截止日期')
+      meta.expiresOn=value?date:''
+      meta.needsDate=false
+      label=value?'有效至 '+date:'设为长期有效'
+    }else if(op==='extendable'){
+      meta.extendable=value
+      label=value?'允许延伸':'暂停延伸'
+    }else if(op==='release'){
+      ensure(meta.drawnAt&&!ideaLibrary(db.all('assets'),db.all('works'),now).used(a),'仅未使用的调取项可放回',409)
+      meta.drawnAt=undefined
+      label='放回储备'
+    }else{
+      ensure(a.state==='active','请先采纳创意',409)
+      const library=ideaLibrary(db.all('assets'),db.all('works'),now)
+      if(value)ensure(library.current(a)&&a.description.trim()&&!excludedConcept(a.title+a.description),'请核对正文、商品及有效期',409)
+      if(op==='used'){
+        ensure(!library.uses.has(a.id),'已有真实作品记录，无法更改使用状态',409)
+        ensure(value!==!!meta.usedAt,'使用状态未变化',409)
+        meta.usedAt=value?now:undefined
+        label=value?'登记已使用':'撤销使用登记'
+      }else{
+        meta.featured=value
+        if(value)meta.editedAt=undefined
+        label=value?'重点推荐':'取消重点推荐'
+      }
+    }
+    db.put('assets',{...a,...base(a),creative:meta})
+    db.log(user,label,a.id,a.title)
+    return {id:a.id}
+  }
   if(action==='ideaDelete'){
     ensure(!db.all('plans').some(p=>p.sources.includes(a.id))&&!db.all('works').some(w=>w.sources.includes(a.id))&&
-      !db.all('drafts').some(d=>d.sourceIds.includes(a.id))&&!db.all('assets').some(c=>c.creative?.parentId===a.id)&&
-      !db.all('ideaSchedules').some(p=>p.request.seedId===a.id)&&!db.all('ideaJobs').some(j=>activeJob(j)&&j.request.seedId===a.id),
+      !db.all('drafts').some(d=>d.sourceIds.includes(a.id))&&!db.all('assets').some(c=>c.creative&&ideaParents(c.creative).includes(a.id))&&
+      !db.all('ideaSchedules').some(p=>requestParents(p.request).includes(a.id))&&!db.all('ideaJobs').some(j=>activeJob(j)&&requestParents(j.request).includes(a.id)),
       '已有方案、作品、衍生创意或任务引用，请保留原始记录并使用停用',409)
     db.remove('assets',a.id)
     db.log(user,'删除创意',a.id,a.title)
@@ -151,9 +248,15 @@ export function ideaAction(db:Store,s:Session,action:string,data:unknown,now:num
   if(action==='ideaStatus'){
     const {state}=z.object({state:z.enum(['active','out'])}).parse(data)
     ensure(a.state!==state,'状态未变化',409)
-    if(state==='active')ensure(currentIdeaProducts(a,id=>db.find('assets',id)),'关联商品已变化，需重新研究后再采纳',409)
+    if(state==='active'){
+      if(meta.dependency!=='待匹配商品')ensure(currentIdeaProducts(a,id=>db.find('assets',id)),'关联商品已变化，需重新研究后再采纳',409)
+      if(a.state==='paused'){
+        meta.adoptedAt=now
+        meta.editedAt=undefined
+      }
+    }else meta.drawnAt=undefined
     const affected=state==='out'?invalidate(db,a,user,'创意已停用',now):0
-    db.put('assets',{...a,...base(a),state})
+    db.put('assets',{...a,...base(a),state,creative:meta})
     db.log(user,state==='out'?'停用创意':a.state==='paused'?'采纳创意':'恢复创意',a.id,a.title)
     return {id:a.id,affected}
   }

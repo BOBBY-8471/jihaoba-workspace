@@ -25,8 +25,8 @@ const catalog:Record<string,[string,string,string][]> = {
     ['创意自主构思','从品牌经营、商品反差、隐藏数字、审美、情绪或观点中找值得传播的切口。兼顾中高端获客、日常销售和品牌话题。结合近期分布与拒绝原因主动换角度。','创意检索、商品检索'],
     ['跨行业创意迁移','从腕表、礼赠、消费电子、收藏和大众娱乐中提炼消费取舍或悬念等机制，落到手机号码的真实特征。避免品牌替换、仿奢展示和广告照搬。','联网搜索、网页阅读'],
     ['创意理解与完善','识别词语、节日、价格、新闻线索或短句中值得保留的原意和数字。说明吸引力和商业价值，允许原词成为主题。','创意检索、商品检索'],
-    ['创意延伸','保留母题，发掘新的消费分歧、选择、悬念、情绪或系列栏目。仅改变数字、年份、人物不算新创意。','创意检索、商品检索'],
-    ['创意评估','独立评估业务关联、客户吸引力、趣味传播、商业价值、新颖程度、品牌调性和延伸空间。结合不同价位与用途判断，防止羞辱消费、虚构事实和重复玩法。','创意检索、商品检索'],
+    ['创意延伸','先辨认母题最让买家愿意参与的原因，延续这个动作，改变信息、判断规则、冲突或结果。不能只换金额、人物、等级或年份。','创意检索、商品检索'],
+    ['创意评估','分别判断创意价值和面向买家的营销表达。核对真实标价和来源，对照历史选择及玩法，保留有价值但需改善表达的想法。','创意检索、商品检索'],
     ['历史作品提炼','预留能力。后续根据实际作品、有效咨询及人工评价复盘。','历史作品'],
   ],
   市场研究: [
@@ -90,6 +90,7 @@ export function setupTeam(db:Store,creator:string,at:number) {
   }
   make('live','live','直播运营','围绕直播场次准备选品、流程、讲解话术和复盘','直播计划、可推广商品','直播运营方案与主播资料','直播运营')
   configureMarketTeam(db,at)
+  installCreativeSkills(db,at)
 }
 
 // Match only the previous factory text. User-authored instructions and historical jobs stay intact.
@@ -144,19 +145,43 @@ const originalIdeaSkills:Record<string,string>={
   '创意评估':'先评估客户匹配、业务关联、商业目的与品牌调性，再考虑原创性、传播力、可执行性和延伸空间。主动指出同质化与风险。'
 }
 // Keep existing staff, identifiers, custom instructions, and explicit skill switches.
+const extraCreativeSkills=[
+  ['expression','营销表达','面向有购买能力的手机靓号终端客户。标题脱离创意库仍能看懂，正文直接讲一段故事、挑战、真实发现或选择。策划说明、假设和依据另存。'],
+  ['fusion','创意融合','从不同母题中分别提取有效动作、矛盾或约束，融合成一个不可简单拆开的新玩法。说明各自贡献与新增的看点。'],
+  ['planning','创意研究规划','结合已用题材、目标买家、评语、储备和当日缺口选择研究方式，轮换母题，保留发现新玩法的机会。']
+] as const
+const previousDetails:Record<string,string>={
+  创意延伸:'保留母题，发掘新的消费分歧、选择、悬念、情绪或系列栏目。仅改变数字、年份、人物不算新创意。',
+  创意评估:'独立评估业务关联、客户吸引力、趣味传播、商业价值、新颖程度、品牌调性和延伸空间。结合不同价位与用途判断，防止羞辱消费、虚构事实和重复玩法。'
+}
+function installCreativeSkills(db:Store,at:number){
+  const agent=db.need('agents','idea-planner')
+  const assigned=[...agent.skills]
+  const existing=db.all('skills')
+  for(const [key,title,details] of extraCreativeSkills){
+    const id='idea-'+key
+    if(existing.some(s=>s.id===id||s.category==='创意策划'&&s.title===title))continue
+    db.put('skills',{id,creator:agent.creator,createdAt:at,updatedAt:at,enabled:true,category:'创意策划',
+      title,details,version:1,tools:['创意检索']})
+    assigned.push(id)
+  }
+  if(assigned.length!==agent.skills.length)db.put('agents',{...agent,skills:assigned,updatedAt:at})
+}
 export function upgradeIdeaTeam(db:Store,at:number){
   const agent=db.find('agents','idea-planner')
   if(!agent)return
   if(agent.output==='创意营销点'){
     const original=oldIdeaGoal+'。仅使用获准访问的资料。对未经核实的信息明确标注，注意号码脱敏和业务条件的准确性。'
-    const updates=db.all('skills').filter(s=>s.category==='创意策划'&&s.version===1&&agent.skills.includes(s.id)).flatMap(s=>{
+    const missing=extraCreativeSkills.some(([key,title])=>!db.find('skills','idea-'+key)&&!db.all('skills').some(s=>s.category==='创意策划'&&s.title===title))
+    const updates=db.all('skills').filter(s=>s.category==='创意策划'&&s.version<=2&&agent.skills.includes(s.id)).flatMap(s=>{
       const entry=catalog.创意策划.find(([title])=>title===s.title)
-      return entry&&s.details===originalIdeaSkills[s.title]?[{...s,details:entry[1],tools:entry[2].split('、'),version:2,updatedAt:at}]:[]
+      return entry&&(s.version===1&&s.details===originalIdeaSkills[s.title]||s.details===previousDetails[s.title])?[{...s,details:entry[1],tools:entry[2].split('、'),version:2,updatedAt:at}]:[]
     })
-    if(updates.length||agent.instructions===original||agent.goal===oldIdeaGoal)db.write(()=>{
+    if(missing||updates.length||agent.instructions===original||agent.goal===oldIdeaGoal)db.write(()=>{
       for(const skill of updates)db.put('skills',skill)
       db.put('agents',{...agent,goal:agent.goal===oldIdeaGoal?ideaGoal:agent.goal,
         instructions:agent.instructions===original?ideaPrompt:agent.instructions,updatedAt:at})
+      installCreativeSkills(db,at)
     })
     return
   }
@@ -176,6 +201,7 @@ export function upgradeIdeaTeam(db:Store,at:number){
     db.put('agents',{...agent,title:'创意研究',goal,input:'企业信息、商品库、创意库、公开网页',output:'创意营销点',updatedAt:at,
       instructions:agent.instructions.startsWith('从灵感和案例中设计互动玩法，形成系列选题。')?ideaPrompt:agent.instructions,
       skills:assigned,tools:[...new Set(assigned.flatMap(id=>db.find('skills',id)?.tools||[]))]})
+    installCreativeSkills(db,at)
   })
 }
 

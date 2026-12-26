@@ -9,8 +9,8 @@ export const communication=/合[账帐]|副卡|宽带|代付账单|低消|保底
 export const referenceSubject=/\b(?:luxury|luxurious|high[ -]net[ -]worth|watch(?:es)?|horology|collectors?|entrepreneurs?|social recognition|social identit\w+|conspicuous consumption|personal brand|reference group|luxus\w*|uhren?|unternehmer\w*|luxe|montres?|horlogerie|reconnaissance sociale)\b/i
 export const referenceMotive=/\b(?:buy(?:ing|ers?)?|bought|purchas\w*|consum\w+|motivat\w*|behavio\w+|perceiv\w+|symbol\w*|identity|exclusiv\w+|belong\w*|distinction|personal pleasure|achievement|prestige|reward\w*|status|social recognition|preference\w*|decision\w*|collecting|self[ -]expression|kauf\w*|entschei\w+|identität|anerkennung|konsum\w*|achat\w*|acheter|consomm\w+|identité|statut|valeur\w*|reconnaissance)\b/i
 const buyMotive=/圈层|同行|商会|名片|形象|身份(?:表达|认同|象征)|商务社交|好记|辨识|纪念|审美|偏好|收藏|升职|成就|更喜欢|老号段|加价|溢价|复购|稀缺|交易担保|支付安全/
-const bigDeal=/高价(?:靓号|手机号|号码|交易)|高客单价|大额(?:交易|购号|付款)|高价值交易|(?:[\d.]+|[一二三四五六七八九十百两几数]+)\s*万(?!人|家|个|笔|件|次|张|条|户)/
-const purchaseImpact=/不敢买|不敢付|不愿买|不愿付|不想买|拒绝(?:购买|付款)|放弃|弃拍|弃购|流拍|中止交易|取消(?:交易|购买)|未能?成交|不成交|无法(?:交易|过户|成交)|不能过户|终止交易|暂缓(?:交易|购买|付款)|犹豫|影响(?:成交|交易|付款)|才(?:敢|愿意)(?:付|买)|不考虑了|退订|退回定金/
+const bigDeal=/(?:[1-9]\d{4,6}|[1-9]\d{1,2}[,，]\d{3})\s*元|高价(?:靓号|手机号|号码|交易)|高客单价|大额(?:交易|购号|付款)|高价值交易|(?:[\d.]+|[一二三四五六七八九十百两几数]+)\s*万(?!人|家|个|笔|件|次|张|条|户)/
+const purchaseImpact=/不敢买|不敢付|不愿买|不愿付|不想买|拒绝(?:购买|付款)|拒付|反悔|悔拍|拒不支付|放弃|弃拍|弃购|流拍|中止交易|取消(?:交易|购买)|未能?成交|不成交|无法(?:交易|过户|成交)|不能过户|终止交易|暂缓(?:交易|购买|付款)|犹豫|影响(?:成交|交易|付款)|才(?:敢|愿意)(?:付|买)|不考虑了|退订|退回定金/
 const otherProducts=/名表|腕表|手表|劳力士|豪车|豪华(?:车|汽车|轿车|品牌汽车)|高端汽车|白酒|茅台|西装|奢侈品/
 const study=/消费研究|消费心理|研究报告|参照群体|符号消费|社会认同理论|受访者|样本分析/
 export function serviceRequested(r:MarketRequest,target?:MarketPoint){
@@ -19,10 +19,10 @@ export function serviceRequested(r:MarketRequest,target?:MarketPoint){
   return communication.test(explicit.replace(/(?:不含|排除|忽略|不要|不研究|不关心|不考虑|无需|不涉及)[^，。；\n]*/g,''))
 }
 export function highValueBlocker(sources:MarketSource[]){
-  return sources.some(s=>!s.crossIndustry&&['直接需求','事件驱动需求'].includes(s.type)&&communication.test(s.quote)&&dealAtRisk(s.quote))
+  return sources.some(s=>!s.crossIndustry&&s.relation!=='部分支持'&&['直接需求','事件驱动需求'].includes(s.type)&&communication.test(s.quote)&&dealAtRisk(s.quote))
 }
 function dealAtRisk(text:string){
-  const price=text.replace(/(?:赔偿?|违约金|解约费|欠费|罚款|索赔)[^\d，。；]{0,5}[\d.一二三四五六七八九十百两几数]+\s*万|[\d.一二三四五六七八九十百两几数]+\s*万(?:元)?(?:的)?(?:违约金|解约费|罚款|欠费)/g,'')
+  const price=text.replace(/(?:赔偿?|违约金|解约费|欠费|罚款|索赔)[^\d，。；]{0,5}[\d.,，一二三四五六七八九十百两几数]+\s*(?:万元?|元)|(?:预存话费|最低消费|月租)(?:为|是|达|约|需|共|合计|每月|[:：\s]){0,3}[\d.,，一二三四五六七八九十百两几数]+\s*(?:万元?|元)|[\d.,，一二三四五六七八九十百两几数]+\s*(?:万元?|元)(?:的)?(?:违约金|解约费|罚款|欠费|赔偿|预存话费|最低消费)/g,'')
   return bigDeal.test(price)&&purchaseImpact.test(text)&&phoneTopic.test(text)
 }
 export function routineServicePage(title:string,excerpt:string){
@@ -42,7 +42,7 @@ export function upgradeTopic(title:string,topic:string){
   return levels[0]+'升级'+levels[1]
 }
 export function crossReference(text:string){
-  return !phoneTopic.test(text)&&(comparison.test(text)&&economics.test(text)||referenceSubject.test(text)&&referenceMotive.test(text))
+  return !phoneTopic.test(text)&&(comparison.test(text)&&(economics.test(text)||/购买|需求|偏爱|犹豫|动机|顾虑|放弃|选购|购置|花费/.test(text))||referenceSubject.test(text)&&referenceMotive.test(text))
 }
 export function crossPassage(title:string,excerpt:string,quote:string){
   // A second sentence of a phone buyer interview may mention only the buyer's motivation.
@@ -66,12 +66,12 @@ export function researchStep(queries:string[],pages:{title:string;excerpt:string
   }
   if(!searchedComparison&&!comparison&&(phone||searchedPhone))return {
     label:'跨行业对照',
-    guide:'这轮只查跨行业消费行为。承接原选题中的触发事件、价值判断或购买异议，自选一个可比的高端消费领域或心理学研究，寻找实证、访谈或反例。query 聚焦中国市场，用少量能找到中文原文的领域及心理关键词，不要带入靓号、手机号、号码和通信业务词。不要填结束。',
+    guide:'这轮只查跨行业消费行为。承接原选题中的触发事件、价值判断或购买异议，自选一个可比的高端消费领域或心理学研究，寻找实证、访谈或反例。query 聚焦中国市场，用少量能找到中文原文的领域及心理关键词，不要带入靓号、手机号、号码和通信业务词。若没有可比机制，可转向同一客群的相反选择或结束。',
     selection:'本轮只选可用于对照的跨行业原文，优先中文访谈、公开研究报告或学术研究中描述消费动机、触发事件、反对意见或实际选择的页面。也可阅读外文。无需出现任何手机号码。优先可直接阅读的文字网页，跳过只有音视频、登录或商品参数的页面。'
   }
   if(!phone&&(comparison||searchedComparison))return {
     label:'补查靓号买家',
-    guide:'目前没有靓号买家资料。其他领域不能证明靓号购买行为。围绕原问题查手机靓号实际购买、拍卖或当事人访谈，检索词中明确商品。放弃购买的异议在阅读时查找，无需在检索词中加后悔或放弃。不要填结束。'
+    guide:'目前没有靓号买家资料。其他领域不能证明靓号购买行为。围绕原问题查手机靓号实际购买、拍卖或当事人访谈，检索词中明确商品。放弃购买的异议在阅读时查找，无需在检索词中加后悔或放弃。资料充分或继续无益可结束。'
   }
   return {
     label:'核对购买异议',
@@ -95,6 +95,9 @@ export function researchPriorities(history:string[],coverage:{name:string;count:
 export function searchStrategy(r:MarketRequest,context:MarketContext,requested:boolean){
   const auto=marketMode(r)==='AI 自主探索'
   const priorities=context.priorities||[]
+  const recent=auto?context.recentSearches?.filter(q=>!communication.test(q)&&!customerIssue(q)):[]
+  const used=(s:string)=>recent?.filter(q=>q.includes(s.slice(0,3))||q.includes(s.slice(-2))).length||0
+  const references=[...marketReferences].sort((a,b)=>used(a)-used(b))
   const instruction=[
     '研究美号网中高端手机靓号的选购与升级。区分实际成交结构和经营战略，找出影响客户决定的具体时刻。',
     auto?'结合近期选题、客群覆盖和在库结构，按九个方向的长期权重自主提出问题。兼顾日常成交、重点自营和低频高价需求，适当补充此前较少研究的客群。不要给价格或客群设固定比例，不把在库需求条数当作市场规模。':
@@ -106,17 +109,17 @@ export function searchStrategy(r:MarketRequest,context:MarketContext,requested:b
   ].filter(Boolean).join('')
   const planning=[
     '为美号网规划手机靓号需求研究。先确定研究对象，再结合该客群的自检问题。企业经营价位并非客户预算，也不是必须搜索的关键词。angle 使用给出的研究方向名称，direction 写客户、触发场景和要验证的判断，query 自行拟定。',
-    auto?'从按研究缺口排序的方向中挑选，优先首项或相近缺口的大方向，避免重复上次问题。若材料稀少可主动调整切入角度。首轮短检索词聚焦买家、购买行为或实际交易，避免堆叠后悔、投诉、放弃等词。':'严格围绕发起人指定问题。',
-    '可检索创业者首次购号、企业主的商务选择、存量升级、纪念礼赠、顶级号码等待或真实交易。潜在推理可单独搜索可比领域，不必在跨行业搜索词里加手机号码。',
+    'lens 用简短词组说明 customer 具体终端买家、capacity 消费能力区间（研究假定）、motive 消费动机、phase 决策阶段、trigger 具体事件、scene 用途、method 研究方法。方向只写一个可被证伪的问题。可研究买家拒绝、等待、降低预算或改变选择的分界条件。',
+    auto?'结合七个维度选择未覆盖的组合。优先从近期较少涉及的客群切入，避免连续研究同一类人或相同触发事件。分类权重只是长期参考。不要只改金额、职业或一级分类。历史里有未验证的高价值问题时也可找真实买家来验证或推翻。':'严格围绕发起人指定问题，不因历史分布而替换客户或条件。',
+    '首轮关键词贴近该客群自己描述取舍的用语，结合具体触发事件和行为，找当事人经历、访谈、真实问答或交易后续。避开近期已搜关键词和重复拍卖报道。也可检索心理学、商务社交、个人品牌、企业经营等研究，按共同心理机制选择领域，避免连续使用同一行业。旧题只供寻找证据和反例，不要换个说法把旧题当新题。',
     '不要搜索创意或广告文案。',
     requested||r.channels.length?'每一轮都遵守指定的问题和来源，优先寻找独立依据和反例。':'多轮研究购买动机时，查到靓号案例后主动检索与该决策相关的跨行业消费行为或反例；若只有跨领域资料则补查靓号买家行为。查找反对、放弃、没有换号的理由。围绕同一个决策问题转换角度，避免仅换同义词。'
   ].join('')
   return {
     instruction,planning,auto,requested,
-    selection:'按本次客群优先选择购买或放弃的经历、买家访谈、公开交易、商务社交和消费心理实证。跨行业内容不需要出现手机号码。'+'不要按金额从高到低选网页。'+
+    selection:'按本次客群优先选择购买或放弃的经历、买家访谈、公开交易、商务社交和消费心理实证。优先可验证已有判断的新经历，不要重复阅读同一事件的转载。跨行业内容不需要出现手机号码。不要按金额从高到低选网页。'+
       (requested?'按指定服务问题寻找原始问答与办理依据。':'跳过号码吉凶、数字能量、测算财运等页面。跳过一般套餐办理和运营商服务条款，除非直接阻碍大额交易。'),
     angles:auto?priorities.map(v=>[v.name,v.weight+'%',v.runs+' 次']):undefined,
-    references:marketReferences,
-    recent:auto?context.recentSearches?.filter(q=>!communication.test(q)&&!customerIssue(q)):undefined
+    references,recent:auto?recent:undefined
   }
 }

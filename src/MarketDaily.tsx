@@ -2,7 +2,7 @@ import {useState} from 'react'
 import {Bell,CalendarClock,ChevronDown,ChevronRight,Clock3,History,Pause,Settings2} from 'lucide-react'
 import {activeJob,depths,jobLabels,money} from '../shared/creative'
 import {author,dayKey,stamp} from '../shared/model'
-import {leadTargets,marketScore,marketSkillNames} from '../shared/market'
+import {marketLimits,marketRecommendation,marketSkillNames} from '../shared/market'
 import {marketFollowUp,nextMarketRun} from '../shared/marketDaily'
 import type {MarketSchedule} from '../shared/market'
 import {api,useApp,useBusy} from './context'
@@ -41,7 +41,7 @@ function DailySettings({plan}:{plan?:MarketSchedule}){
     {plan?.pausedReason&&<Note tone="warn">{plan.pausedReason}</Note>}
     {plan?.enabled&&<div className="mk-output">
       <div className="inline"><Clock3 size={16}/><strong>每天 {plan.time} · {plan.limits.depth}研究</strong></div>
-      <p>目标新增 {leadTargets[plan.limits.depth]} 条 · 每次预估上限 ¥{money(plan.limits.budget)}</p>
+      <p>每次最多 {marketLimits[plan.limits.depth]} 条候选 · 每次预估上限 ¥{money(plan.limits.budget)}</p>
       <small>{savedNext<=s.now?'今日任务等待执行':'下次运行 '+stamp(savedNext)}（北京时间）</small>
       <small>{author(s,plan.creator)} 授权 · 完成后在通知中心查看</small>
     </div>}
@@ -49,8 +49,8 @@ function DailySettings({plan}:{plan?:MarketSchedule}){
       <Field label="每天运行时间（北京时间）">
         <input aria-label="每天运行时间" type="time" className="control" required value={time} onChange={e=>{reset();setTime(e.target.value)}}/>
       </Field>
-      <Field label="每日新增目标" hint="先找原文，去重后不足再补待验证的 AI 假设。">
-        <Segmented items={depths.map(d=>[d,d+' '+leadTargets[d]+' 条'] as const)} value={depth} onChange={v=>{reset();setDepth(v)}}/>
+      <Field label="每日研究深度" hint="数量为候选上限。可新增、深化或跳过重复需求。">
+        <Segmented items={depths.map(d=>[d,d+' ≤'+marketLimits[d]+' 条'] as const)} value={depth} onChange={v=>{reset();setDepth(v)}}/>
       </Field>
       <Field label="每次预估费用上限（元）" hint={invalid?'上限须覆盖一次搜索和一次阅读，最多保留四位小数。':'连续运行 30 天，预估上限合计 ¥'+money(budget*30)+'。实际以账单为准。'}>
         <input aria-label="每日研究费用上限" className="control" type="number" min={.0001} max={10000} step={.0001} required value={budget||''} onChange={e=>{reset();setBudget(Number(e.target.value))}}/>
@@ -64,7 +64,7 @@ function DailySettings({plan}:{plan?:MarketSchedule}){
       {next>0&&<div className="mk-check" aria-live="polite">{next<=s.now?'今天的时间已过，启用后会补跑今天这一次。':'下次运行 '+stamp(next)+'（北京时间）'}
         {s.space==='demo'&&<p>演示空间照常计费，结果仅在本空间可见。</p>}</div>}
       <label className="mk-consent"><input type="checkbox" checked={paid} onChange={e=>agree(e.target.checked)}/>
-        同意每天按上述预算运行一轮 DeepSeek 付费自主研究，含联网和补充假设，直至暂停。</label>
+        同意每天按上述预算运行一轮 DeepSeek 付费自主研究，含联网、假设推演和复核，直至暂停。</label>
       <Button variant="primary" icon={CalendarClock} busy={task.busy} disabled={!paid||!conn.ok||unavailable||!next||invalid||running} onClick={()=>save(true)}>
         {plan?.enabled?'保存每日计划':plan?'重新启用每日研究':'启用每日研究'}
       </Button>
@@ -89,7 +89,7 @@ export function MarketDaily(){
   const runs=s.marketJobs.filter(j=>j.scheduledDay)
   const scheduled=new Set(runs.map(j=>j.id))
   const today=s.marketPoints.filter(p=>!p.ignored&&!p.archived&&dayKey(p.createdAt)===date&&(p.origin==='AI 联网研究'||p.origin==='AI 假设'))
-    .sort((a,b)=>(marketScore(b.ratings)?.score||0)-(marketScore(a.ratings)?.score||0))
+    .sort((a,b)=>marketRecommendation(b)-marketRecommendation(a))
   const hypotheses=today.filter(p=>p.origin==='AI 假设').length
   const review=!today.length?marketFollowUp(s.marketPoints,date):undefined
   return <div className="mk-split mk-daily">
@@ -124,7 +124,7 @@ export function MarketDaily(){
         <div className="mk-daily-list">
           {runs.slice(0,7).map(j=><button type="button" key={j.id} onClick={()=>show({type:'marketTask',id:j.id})}>
             <div><strong>{stamp(j.startedAt)} · {j.direction||j.title}</strong>
-              <small>{jobLabels[j.status]} · 新增 {j.created} 条 · AI 假设 {j.hypotheses||0} 条 · 预估 ¥{money(j.estimate)}</small>
+              <small>{jobLabels[j.status]} · 新增 {j.created} 条 · 深化 {j.merged} 条 · AI 假设 {j.hypotheses||0} 条 · 预估 ¥{money(j.estimate)}</small>
               {(j.shortfall||j.error)&&<p>{j.error||j.shortfall}</p>}
             </div><ChevronRight size={16}/>
           </button>)}

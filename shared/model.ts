@@ -105,6 +105,7 @@ export interface State {
   people:Person[]; members:Member[]; assets:Asset[]; plans:Plan[]; works:Work[]; materials:Material[]
   knowledge:Knowledge[]; studies:Study[]
   ideaConfig:IdeaConfig[]; ideaJobs:IdeaJob[]; ideaSchedules:IdeaSchedule[]
+  ideaTarget?:{goal:number;reserveDays:number}
   marketConfig:MarketConfig[]; marketJobs:MarketJob[]; marketPoints:MarketPoint[]; marketSchedules:MarketSchedule[]
   styles:StyleItem[]; recommendations:Recommendations[]; drafts:DirectionDraft[]
   agents:Agent[]; skills:Skill[]; schedules:Schedule[]; events:Activity[]; notices:Notice[]

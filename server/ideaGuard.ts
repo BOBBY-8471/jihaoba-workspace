@@ -1,6 +1,6 @@
 import {customerDisrespect,customerIssue} from '../shared/customerPolicy.ts'
 import {redact} from './researchFacts.ts'
-import {amounts,priceIssue} from './ideaProducts.ts'
+import {amounts,priceIssue,matchFeatures} from './ideaProducts.ts'
 import type {PhoneSample} from './ideaProducts.ts'
 import type {Creative,IdeaRequest} from '../shared/creative.ts'
 
@@ -8,11 +8,8 @@ export const publicLine=(text:string,size=140)=>redact(text.replace(/[０-９]/g
   .replace(/sk-[\w.-]{6,}|[\w.-]+@[\w.-]+\.\w+|\d{17}[\dXx]|(?:\d[ ·-]?){11,}/gi,'[隐去]').replace(/\s+/g,' ').trim().slice(0,size)
 
 export const excludedGuide='排除把号码包装成珠宝陈列、奢侈品高定发布或私人展览的构想及同义变体，即便有真实标价。仍可比较购买珠宝、腕表或号码的消费取舍。'
-export function excludedConcept(text:string){
-  const t=text.normalize('NFKC').replace(/[\p{P}\p{Z}\s]/gu,'')
-  if(/(?:像|仿|如同|照着|按照).{0,5}(?:展示|展出|陈列|摆放|呈现).{0,3}(?:珠宝|钻石|宝石|首饰)|(?:高端|顶级|奢华|奢品)[订定]制.{0,8}(?:发布|首发|首秀|大秀)|(?:私人|私享|私藏|私密|私家).{0,5}(?:号码|靓号)(?:艺术|主题|藏品)?展/.test(t))return true
-  return /(?:珠宝|宝石|钻石|珠宝柜|首饰|钻戒)(?:级|般|式|化|一样|橱窗|展柜|柜台|般的)?.{0,8}(?:陈列|展示|展现|展台|展柜|展陈|呈现|展示柜|橱窗|布展|鉴赏会)|(?:像|仿照|当作|当成|比作|打造成|如同|化身).{0,4}(?:珠宝|宝石|钻石).{0,8}(?:展示|陈列|展出|鉴赏|赏鉴)|(?:高定|高级[订定]制|高级定做|私人定制|奢华|奢侈品|高级时装).{0,8}(?:发布|走秀|秀场|时装秀|大秀|首秀|首发|新品会)|(?:发布会|秀场|大秀).{0,6}(?:高定|高级定制)|(?:私人|私享|私藏|私密|专属|私家|私属|私域|百万级?).{0,8}(?:展览|博物馆|藏馆|藏品展|收藏馆|陈列馆|美术馆|展厅|展馆|画廊|特展|展会|鉴赏展)|(?:号码|靓号|手机号).{0,5}(?:珠宝展|高定秀|私人展)/.test(t)
-}
+import {excludedConcept} from '../shared/ideaLibrary.ts'
+export {excludedConcept}
 const risky=/车牌|汽车|买车|豪车|换车|辆车|旧车|新车|车开了|给车|车标|数字搭配|转运|旺财|招财|改运|风水|稳赚|必涨|保证增值|投资回报|绝对保值|一定升值|彰显身价|身份的保证|地位的证明|尊贵身份|引爆全网|销量第一|全网最低|全网唯一|全国仅此|绝版|包过户|已验证的爆款|保证成交|热销|必然成交|承诺成交|一夜暴富/
 const insult=/智商税|有病|冤大头|韭菜|人傻钱多|穷鬼|穷酸|土豪劣绅|装[逼B]|暴发户|死要面子|打肿脸|没脑子|虚荣心作祟|智商低|余额(?:却|竟|还)?(?:仅|只有|只剩|不足|才)|(?:接电话|接听|机主|主人|用号的).{0,12}(?:普通上班族|打工仔|穷光蛋|穷人|外卖员|小职员)|前任.{0,5}分手/i
 const privateData=/(?:\d[\s·-]?){11}|sk-[\w-]{6,}|https?:|www\.|[\w.-]+@[\w.-]+\.\w+|底价|结算|回收成本|利润|采购价|进货价|佣金|(?:留下|发出|公开|晒出|提供|公布|发来|评论区.{0,4}写下)(?:你的|您的|个人)?(?:完整|真实)?(?:生日|手机号码|手机号|身份证)/i
@@ -32,7 +29,24 @@ export function publicRisk(text:string){
 }
 export function contentIssue(title:string,description:string,c:Creative,r:IdeaRequest,items:PhoneSample[]){
   const creative=title+' '+description+' '+c.hook
-  const body=[creative,c.value,c.mechanism,c.motivation,c.scene,c.concern,...c.directions,c.transfer,c.finding,c.suggestion].join(' ')
+  const copy=title+'。'+description
+  for(const m of copy.normalize('NFKC').matchAll(/(?:“|「|")(\d{3,8})(?:”|」|")(?:和|与|、)(?:“|「|")(\d{3,8})(?:”|」|")(?:这)?(?:两处|两组|两段|都是|均为|都算)(?:对称|回文)/g)){
+    if([m[1],m[2]].some(x=>x!==[...x].reverse().join('')))return '列举的数字并非都左右对称'
+  }
+  for(const m of copy.normalize('NFKC').matchAll(/尾号(?:是|为|写着)?[“「"]?(\d{3,8})[”」"]?[、,，。 ]?([^。？！?\n]{0,24})/g)){
+    const reversed=[...m[1]].reverse().join('')
+    if(m[1]===reversed&&/(?:倒着|反着|正反|正着).{0,12}(?:差一|不一样|不相同|不同)|(?:不是|并非|不算)(?:个|一个)?回文/.test(m[2]))return '尾号正反相同，回文说明有误'
+    if(m[1]!==reversed&&/^(?:这个尾号|它)?(?:正是|就是|是|属于|为)(?:个|一个|标准的|典型的)?回文/.test(m[2]))return '尾号正反不同，不能写成回文'
+  }
+  if(r.channel==='think'){
+    if(/(?:有(?:一)?[个位家]|一[个位家]|身边.{0,4})(?:做.{1,9}的)?(?:老板|企业主|生意人|朋友|客户|同行|创业者|高管|商家|老玩家|买家|伙伴)(?:曾经|曾|亲口|私下|告诉我|对我|跟我|后来|刚才|当场|坚持|笑着|直|却|还)?(?:说|问|讲|透露|回忆|反馈|亲测)|老玩家(?:管|都把|一般都)/.test(copy)&&
+       !(c.foundation==='虚构情景'&&/假设|假如|虚构|设想|想象|如果/.test(copy)))return '人物引语需要明确虚构或提供可核实来源'
+    if(/为什么(?:有[个些位]?)?(?:人|老板|企业主|老玩家|客户|生意人).{0,8}(?:先问|反而说|会说|都说|偏爱|总是|宁愿|说它|念完)/.test(title))return '无依据借买家群体表态，请把问题直接交给读者'
+  }
+  if(/(?:像|当成|误以为|听成|以为是).{0,5}(?:短号|空号|分机)|(?:读起来|念起来|念到|读到|报号|尾号).{0,15}(?:标点|逗号|句号|口令|像在|像是|有没有念完|说早了|话没说完)/.test(copy)&&!/礼物|礼赠|预算|标价/.test(copy))return '仅围绕读音联想或日常通讯，缺少具体购号价值'
+  const body=[creative,c.value,c.mechanism,c.motivation,c.scene,c.concern,...c.directions,c.transfer,c.finding,c.suggestion].filter(Boolean).join(' ')
+  if(/(?:据说|听说|有人说|客户说(?!出)|买家说(?!出)|有位老板说)[，,：:“" ]{0,3}/.test(title+description)&&
+    r.channel==='think'&&c.foundation!=='虚构情景'&&/有位|客户|买家|有个/.test(title+description))return '不能编造真实客户引语'
   if(customerIssue([creative,c.hook,c.motivation,c.scene,...c.directions].join('。'),c.audience)==='非目标客群')return '营销仅面向终端买家'
   const problem=publicRisk(body)
   if(problem)return problem
@@ -48,6 +62,19 @@ export function contentIssue(title:string,description:string,c:Creative,r:IdeaRe
   const comparison=/报价差|价差|报价不同|哪个更贵|价格不同|标价差|价格高低|相差.{0,4}倍|猜.{0,8}更贵|猜.{0,4}最贵/
   const money=amounts(body) // Only factual amounts are matched against the linked inventory.
   if(items.length){
+    const visible=(title+'。'+description).normalize('NFKC')
+    if(/非在售|非真实(?:报价|商品|号码)|非实际标价|仅为示意排列/.test(visible))return '引用实物时不能同时声明商品或标价为虚构'
+    for(const m of visible.matchAll(/(?:两个|两串|两组|两件|两条)[^。？！\n]{0,12}(?:都|同样|各自)(?:有|带着?|含有?|为|是|藏着|藏有|只用|用)?((?:中间|尾号)?(?:[三四五六七八九3-9]连\d|[三四五六七八九3-9]个\d|\d种数字))/g)){
+      if(items.length<2||items.some(p=>!matchFeatures(m[1],[p])))return '两个号码共有的特征未逐件成立'
+    }
+    const question=visible.search(/(?:先|再|请|能|你|能否|试着)?猜(?:一猜|猜|一下|出|中)?[^。？！\n]{0,15}(?:更贵|最贵|贵一点|更高|标价|价格|价位|价钱|多少钱)|哪(?:一)?(?:个|串|组|款|边|个号码)(?:的)?(?:标价|价格)?更(?:贵|高)/)
+    if(question>=0&&items.length>=2){
+      const leaked=visible.slice(0,question)
+      const moneyBefore=new Set(amounts(leaked))
+      if(items.filter(p=>p.price&&moneyBefore.has(p.price)).length>=2&&
+        !/(?:配对|对号入座|分别对应|连线|打乱|哪个对应|哪一件对应|哪个是|分给|一一对应)/.test(visible)&&
+        /(?:尾号|[三四五六七八3-8]连|号码)[^。？！\n]{0,15}(?:标价|售价|报价|卖|要价)/.test(leaked))return '先公布了对应标价再要求猜价'
+    }
     if(r.channel==='think'&&items.every(p=>![p.shape,p.number.slice(-4),p.grade,...p.patterns].filter(Boolean).some(k=>body.includes(k))&&!money.includes(p.price))&&
       !/全号|整串|连[0-9]|[三四五六七八九十3-9]个[0-9]/.test(creative))return '未用到所引商品的实际标价或结构'
     if(comparison.test(creative)&&new Set(items.filter(x=>x.price).map(x=>x.price)).size<2)return '缺少两件标价不同的商品依据'
@@ -55,7 +82,9 @@ export function contentIssue(title:string,description:string,c:Creative,r:IdeaRe
     if(issue)return issue
     if(items.some(x=>!x.price)&&assertion.test(creative))return '商品标价待核实'
   }else if(r.channel==='think'){
-    if(c.foundation==='商品标价'||assertion.test(creative)||comparison.test(creative)&&c.foundation!=='假设预算')return '缺少可核实的关联商品'
+    const pending=c.dependency==='待匹配商品'&&!!c.brief?.match
+    if(pending&&/(?:答案是|揭晓[：:]|实际(?:更贵|贵的|标价为)|成交|在售|现货|卖出)/.test(title+description))return '待匹配题目不能提前断言答案或实物信息'
+    if(c.foundation==='商品标价'||assertion.test(creative)&&(!pending||money.length>0||/在售|在库|现货|卖出|挂牌价|售价/.test(creative))||comparison.test(creative)&&!pending&&c.foundation!=='假设预算')return '缺少可核实的关联商品'
     if(money.length&&(!['假设预算','虚构情景'].includes(c.foundation||'')||!/预算|假设|如果|假如|设想|想象|虚构|愿意|给你|要是|你选|你会/.test(title+description)))return '具体金额需明确为假设预算或虚构情景'
   }
   return ''

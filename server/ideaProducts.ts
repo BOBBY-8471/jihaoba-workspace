@@ -19,6 +19,9 @@ const numeral=(s:string)=>{
   return total+current
 }
 const normalize=(s:string)=>s.replace(/，/g,'、').normalize('NFKC')
+  .replace(/([零一二两三四五六七八九十百千]+)万([零一二两三四五六七八九十百千]*[千百十][零一二两三四五六七八九十百千]*)(?:元|块)?/g,
+    (_,a:string,b:string)=>String(numeral(a)*10000+numeral(b))+'元')
+  .replace(/(\d+)万(\d)千(?:元|块)?/g,(_,a:string,b:string)=>String(Number(a)*10000+Number(b)*1000)+'元')
   .replace(/([一二两三四五六七八九十百千]+)万([一二两三四五六七八九])(?![个千百十万第])/g,(_,a:string,b:string)=>String(numeral(a)+numeral(b)/10)+'万')
   .replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replace(/\s+/g,'')
 export function amounts(text:string){
@@ -108,7 +111,7 @@ export function matchFeatures(text:string,products:PhoneSample[]){
     if(!products.some(p=>count(p,m[1])>0&&count(p,m[2])>0&&
       (m[3]==='多'?count(p,m[1])>count(p,m[2]):count(p,m[1])<count(p,m[2]))))return false
   }
-  for(const m of s.matchAll(/(中间|中段|尾部|末尾|尾号|结尾)?(?:藏着|藏有|有|是|出现|出现了|为)?([三四五六七八九十3-9])连(?:号)?([0-9])?/g)){
+  for(const m of s.matchAll(/(中间|中段|尾部|末尾|尾号|结尾)?(?:却|竟|又|还|也|反而|已经|明明|其实|更|只)?(?:藏着|藏有|藏了|有|还有|排着|是|带有|出现|出现了|为)?([三四五六七八九十3-9])连(?:号)?([0-9])?/g)){
     const n=numeral(m[2]),part=m[1],kind='零一二三四五六七八九十'[n]+'连'+(m[3]||'')
     if(!products.some(p=>p.patterns.some(v=>v.includes(kind)&&(!part||v.startsWith('中间')===part.startsWith('中')))&&
       (!p.masked||s.slice(Math.max(0,m.index-5),m.index).includes('至少'))))return false
@@ -144,6 +147,27 @@ export function matchFeatures(text:string,products:PhoneSample[]){
 export function priceIssue(text:string,products:PhoneSample[]){
   const diffs=products.flatMap(x=>products.map(y=>Math.abs(x.price-y.price))).filter(n=>n>0)
   const raw=normalize(text)
+  for(const m of raw.matchAll(/(?:尾号|尾部|末尾|结尾)(?:是|为)?(\d{2,8})[^。？！]{0,14}(?:是|像是|像|算是|以)[“"‘]?(\d)[”"’]?(?:收尾|结尾)/g)){
+    if(!m[1].endsWith(m[2])&&!/不是|并非|并不/.test(m[0]))return '尾号末位与收尾描述不符'
+  }
+  for(const m of raw.matchAll(/(?:同样|同在|同属|同为|都是|都在|两件|两串|两款|两个号码)(?:是|为|在|约)?([\d.一二两三四五六七八九十百千]+)万(?:元)?(?:上下|左右|档|区间|价位)?/g)){
+    const price=numeral(m[1])*wan
+    const approximate=/约|上下|左右|档|区间|价位/.test(m[0])
+    if(products.length>1&&products.some(p=>!p.price||(approximate?ideaBand(p.price)!==ideaBand(price):p.price!==price)))return '同一预算档与所引商品实际标价不符'
+  }
+  if(products.length>1&&/(?:同价|同样的价格|(?:标价|价格)(?:都)?(?:相同|一样))/.test(raw)&&new Set(products.map(p=>p.price)).size>1)return '所引商品标价不同'
+  for(const m of raw.matchAll(/尾号(\d{2,8})(?:的?这?(?:几|四|[2-8])位)?(?:[、,]?)(?:其?中|里|里面)?(?:一共|共有|含有|藏着|藏了|有|共|含)([一二两三四五六七八1-8])个(\d)/g)){
+    if(m[1].split(m[3]).length-1!==numeral(m[2]))return '尾号中的数字数量不符'
+  }
+  if(products.length>1&&/多出(?:来)?的?[几一二两三四五六七八九\d]*个[0-9]/.test(raw)){
+    const digit=raw.match(/多出(?:来)?的?[几一二两三四五六七八九\d]*个([0-9])/)![1]
+    if(new Set(products.map(p=>p.number.split(digit).length)).size===1)return '所引商品该数字的数量相同'
+  }
+  if(products.length===2&&/只能(?:买|选|拿|挑)一/.test(raw)){
+    const budget=raw.match(/(?:预算(?:为|是|有)?|有)([\d.零一二两三四五六七八九十百千]+万?元?)/)
+    const cap=budget&&amounts(budget[1])[0]
+    if(cap&&products.every(p=>p.price>0)&&products[0].price+products[1].price<=cap)return '预算足以覆盖两件商品'
+  }
   if(/(?:价格|报价|价钱|标价|元|万元)/.test(raw)&&/差(?:了|出|着)?[一二两三四五1-5]个零/.test(raw))return '用零的个数替代价差容易误导，请标明原价'
   let invalidDelta=false
   const facts=raw.replace(/(\d+|[一二两三四五六七八九十百]+)万(?:多|余)(?:元|块)?/g,(t,num:string)=>{

@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve,basename,dirname} from 'node:path'
 import {setTimeout as wait} from 'node:timers/promises'
-import {blankMarketRequest,customerChecks,decisionCheck,emptyMarketFields,factors,marketBusiness,marketCheck,marketDirections,marketLeadGoal,marketMode,marketPrompt,marketTitle,previousMarketPrompt,marketScore,marketTaxonomy,requestCheck,sourceCount} from '../shared/market.ts'
+import {blankMarketRequest,customerChecks,decisionCheck,emptyMarketFields,factors,marketBusiness,marketCheck,marketDirections,marketLimits,allowHypotheses,marketMode,marketPrompt,marketTitle,previousMarketPrompt,marketScore,marketTaxonomy,requestCheck,sourceCount} from '../shared/market.ts'
 import {blankAsset,dayKey,DAY} from '../shared/model.ts'
 import type {State} from '../shared/model.ts'
 import {nextMarketRun} from '../shared/marketDaily.ts'
@@ -22,6 +22,8 @@ import {marketConfig,marketExclusions,visibleMarketJob} from '../server/marketSe
 import {customerIssue,marketContentIssue} from '../shared/customerPolicy.ts'
 import {defaultKnowledge} from '../shared/enterprise.ts'
 import {marketBackground,marketExcerpt} from '../server/marketResearch.ts'
+import {marketRecommendation} from '../shared/market.ts'
+import {coverageMemory,recallIndex} from '../server/marketMemory.ts'
 import {upgradeMarketLibrary} from '../server/marketUpgrade.ts'
 import {researchPriorities,researchStep,serviceRequested,highValueBlocker,upgradeTopic} from '../server/marketStrategy.ts'
 import {priorMarketDefault,upgradeMarketTeam} from '../server/organization.ts'
@@ -49,6 +51,9 @@ const fields=(title='身边同行都用连号，我也该换个商务手机号�
 const proposal=(title?:string)=>({...fields(title),discovery:'直接发现',stage:'比较',region:'广东',levels:['5A'],carriers:['移动'],
   same:0,ratings:ratings(86),evidence:[{ref:'W1-1',channel:'公开问答',type:'直接需求',reason:'客户明确询问是否应在看到同行使用靓号之后换号。'}]})
 const answer=(result:unknown)=>({result,input:150,output:40})
+const lens={customer:'成熟企业经营者',capacity:'数万元',motive:'同行参照',phase:'比较',trigger:'商会活动',scene:'商务社交',method:'买家访谈'}
+const verdict=(code:string,refs:string[]=[])=>({code,kind:'新增核心需求',target:'',valid:true,novelty:85,usability:79,reason:'新的决策依据',
+  evidence:refs.map(ref=>({ref,relation:'直接支持',fresh:true,reason:'买家描述具体选择和担忧'}))})
 type Call=Parameters<IdeaTools['generate']>[0]
 async function done(db:Store,id:string){
   for(let i=0;i<250;i++){
@@ -57,6 +62,13 @@ async function done(db:Store,id:string){
     await wait(8)
   }
   throw new Error('研究超时')
+}
+function mockReviews(call:Call){
+  const {候选,历史}=call.input as {候选:{code:string;title:string;引文:{ref:string}[]}[];历史:{code:string;title:string}[]}
+  return {reviews:候选.map((v,i)=>{
+    const matched=[...历史,...候选.slice(0,i)].find(r=>marketTitle(r.title)===v.title)
+    return {...verdict(v.code,v.引文.map(e=>e.ref)),...matched?{target:matched.code,kind:v.引文.length?'深化已有需求':'重复跳过'}:{}}
+  })}
 }
 function fixture(t:TestContext){
   const {dir,remove}=scratch(),db=new Store('company',dir)
@@ -68,8 +80,9 @@ function fixture(t:TestContext){
     model:'测试研究模型',ready:async()=>{},
     generate:async call=>{
       calls.push(call)
-      if(call.purpose==='plan')return answer({angle:'圈层与社会认同',direction:'研究商会同行的号码选择会否影响购号意愿',query:'广东靓号圈层认同 '+(searched.length+1)})
+      if(call.purpose==='plan')return answer({lens,angle:'圈层与社会认同',direction:'研究商会同行的号码选择会否影响购号意愿',query:'广东靓号圈层认同 '+calls.filter(c=>c.purpose==='plan').length})
       if(call.purpose==='select')return answer({picks:[1]})
+      if(call.purpose==='review')return answer(mockReviews(call))
       if(call.purpose==='demand')return answer({demands:[proposal()],summary:'客户受同行影响考虑更换靓号。'})
       throw Error('错误的研究模式')
     },
@@ -81,7 +94,7 @@ function fixture(t:TestContext){
   }
   const runner=marketRunner([db],{hasWeb:()=>true,resolveTools:()=>tools})
   const action=(name:string,data:unknown,who:typeof admin|typeof staff=admin)=>db.write(()=>act(db,who,name,data)) as {id:string}
-  // Evidence tests exercise the "only with sources" option unless they opt into the separate hypothesis pass.
+  // Most evidence cases opt out of hypotheses.
   const start=(patch:Partial<MarketRequest>={},previousId?:string)=>runner.start(db,admin,{request:{...blankMarketRequest(),depth:'快速',includeHypotheses:false,...patch},paid:true,previousId}).id
   const run=(patch:Partial<MarketRequest>={},previousId?:string)=>done(db,start(patch,previousId))
   t.after(()=>{runner.close();db.close();remove()})
@@ -192,8 +205,8 @@ test('市场研究通过正式的 Flash 和 Harness 组件完成检索与阅读�
   const fake='sk-'+'demo'.repeat(8),keys=createKeyStore(null)
   const automatic=marketRunner([db],{hasWeb:()=>keys.status().key,resolveTools:()=>cloudTools(keys)})
   t.after(()=>automatic.close())
-  const replies=[{angle:'圈层与社会认同',direction:'寻找受同行影响而换号的买家',query:'同行 靓号 购买意愿'},
-    {picks:[1]},{demands:[proposal()],summary:'原文描述了同行示范对购买意愿的影响'}]
+  const replies=[{lens,angle:'圈层与社会认同',direction:'寻找受同行影响而换号的买家',query:'同行 靓号 购买意愿'},
+    {picks:[1]},{demands:[proposal()],summary:'原文描述了同行示范对购买意愿的影响'},{reviews:[verdict('C1',['W1-1'])]}]
   t.mock.method(globalThis,'fetch',async(endpoint:string,init:RequestInit)=>{
     const path=new URL(endpoint).pathname
     assert.equal(new URL(endpoint).origin,'https://api.deepseek.com')
@@ -214,7 +227,7 @@ test('市场研究通过正式的 Flash 和 Harness 组件完成检索与阅读�
     }
     assert.equal(path,'/chat/completions')
     assert.equal(body.model,'deepseek-flash')
-    if(replies.length===1){
+    if(replies.length<=2){
       assert.ok(raw.includes('W1-1')&&raw.includes(direct))
       assert.ok(!raw.includes('仅为搜索摘要'))
     }
@@ -227,12 +240,12 @@ test('市场研究通过正式的 Flash 和 Harness 组件完成检索与阅读�
   const job=await done(db,automatic.start(db,admin,{request,paid:true}).id)
   assert.equal(job.status,'done',job.error)
   assert.equal(job.created,1)
-  assert.equal(job.inputTokens,1035)
-  assert.equal(job.outputTokens,360)
+  assert.equal(job.inputTokens,1380)
+  assert.equal(job.outputTokens,480)
   assert.equal(job.trace?.pages[0].url,url)
   assert.equal(db.all('marketPoints')[0].sources[0].quote,direct)
   assert.equal(JSON.stringify(job).includes(fake),false)
-  assert.deepEqual(requests,['/models','/chat/completions','/v1/tools/search','/chat/completions','/v1/tools/fetch','/chat/completions'])
+  assert.deepEqual(requests,['/models','/chat/completions','/v1/tools/search','/chat/completions','/v1/tools/fetch','/chat/completions','/chat/completions'])
 })
 test('重新运行会复查原网址，正文变化后补充已有需求，未变的引文不重复写入',async t=>{
   const {db,run,tools,fetched}=fixture(t)
@@ -317,8 +330,8 @@ test('自主研究经由共用 Harness 规划、读原文、补查，经营信�
   assert.equal(job.created,1)
   assert.equal(job.pages,2)
   assert.equal(job.searches,2)
-  assert.equal(job.inputTokens,750)
-  assert.equal(job.outputTokens,200)
+  assert.equal(job.inputTokens,900)
+  assert.equal(job.outputTokens,240)
   assert.ok(job.estimate>0)
   assert.equal(fetched.length,2)
   assert.ok(calls.some(c=>c.purpose==='plan'&&JSON.stringify(c.input).includes('同行')))
@@ -346,6 +359,8 @@ test('自主研究经由共用 Harness 规划、读原文、补查，经营信�
 
 test('指定条件参与规划，时间超限、无发布日期、普通电话卡和未选渠道均不作为依据',async t=>{
   const {db,tools,run,calls,fetched}=fixture(t)
+  const base=tools.generate
+  tools.generate=async(c,s)=>c.purpose==='demand'?answer({demands:[{...proposal(),category:'高价值交易安全与信任'}],summary:'审核来源'}):base(c,s)
   tools.search=async()=>[
     {url:url+'-old',title:'历史靓号咨询',publishedAt:dayKey(Date.now()-60*DAY)},
     {url:url+'-unknown',title:'无日期提问'},
@@ -383,7 +398,8 @@ test('指定需求深入研究跳过原链接，合并补充证据，保留人�
   const again=await run()
   assert.equal(again.created,0)
   assert.equal(again.merged,0)
-  assert.match(again.trace!.skipped[0].reason,/已有/)
+  assert.equal(again.trace!.results[0].status,'上次研究已读')
+  assert.equal(again.reads,0)
   action('marketFavorite',{id:point.id,wanted:true})
   action('marketSave',{id:point.id,updatedAt:point.updatedAt,fields:{...point,ratings:ratings(94),pain:'经营者核实过的具体顾虑'}})
   const next='https://feedback.example.net/second'
@@ -403,11 +419,11 @@ test('指定需求深入研究跳过原链接，合并补充证据，保留人�
   assert.equal(merged.pain,'经营者核实过的具体顾虑')
   assert.deepEqual(merged.jobIds,[first.id,seed.id])
   action('marketIgnore',{...merged,ignored:true})
-  const ignored=await run()
+  const ignored=await run({},first.id)
   assert.match(ignored.trace!.skipped[0].reason,/忽略/)
   assert.equal(db.all('marketPoints').length,1)
   assert.equal(db.need('marketPoints',point.id).ignored,true)
-  assert.equal(matchMarket([point],{...point,levels:['6A']}),undefined)
+  assert.equal(matchMarket([point],{...point,levels:['6A'],band:'5–10 万元',region:'北京',carriers:['电信']})?.id,point.id)
 })
 test('仅限原文时没有正文或模型返回零需求如实结束，网络失败和捏造来源单独报告',async t=>{
   const {db,run,tools,calls}=fixture(t)
@@ -477,7 +493,7 @@ test('无原文也能提出六条深度假设，不能附上编造的原文、�
   }
   const j=await run({...blankMarketRequest(),depth:'深度'})
   assert.equal(j.status,'done',j.error)
-  assert.deepEqual([j.created,j.found,j.hypotheses,j.merged,j.pending,j.pages,j.leadGoal],[6,6,6,0,6,0,6])
+  assert.deepEqual([j.created,j.found,j.hypotheses,j.merged,j.pending,j.pages,j.limit],[6,6,6,0,6,0,6])
   assert.equal(j.shortfall,undefined)
   assert.equal(calls.filter(c=>c.purpose==='hypothesis').length,1)
   assert.equal(calls.filter(c=>c.purpose==='demand').length,0)
@@ -502,8 +518,8 @@ test('无原文也能提出六条深度假设，不能附上编造的原文、�
   assert.equal(snapshot(db,admin,true).marketJobs[0].hypotheses,6)
   assert.equal(db.all('works').length,0)
 })
-test('深度研究已有五条合并和一条新线索时，只再补五条。合并、旧问题和重复假设不占新增名额',async t=>{
-  const {db,tools,run,action}=fixture(t),base=tools.generate,asked:number[]=[]
+test('深度研究五条深化和一条新增时如实结束，不再次推演补齐',async t=>{
+  const {db,tools,run,action}=fixture(t),base=tools.generate,asked:string[]=[]
   const old=['商务手机号能否代表公司形象？','老客户会不会因为换手机号而失联？','商务手机号在哪些场合能降低沟通成本？','常见手机号会不会影响我接待外宾？','刚签大单需要新手机号纪念吗？']
     .map(title=>({...proposal(title),need:title,topic:title}))
   for(const p of old)action('marketSave',{fields:{...p,ratings:[]}})
@@ -511,48 +527,48 @@ test('深度研究已有五条合并和一条新线索时，只再补五条。�
   tools.generate=async(c,s)=>{
     if(c.purpose==='demand')return answer({demands:[...old,fresh],summary:'六条候选'})
     if(c.purpose!=='hypothesis')return base(c,s)
-    const input=c.input as {需新增:number;排除已有问题:string[]}
-    asked.push(input.需新增)
-    assert.ok(input.排除已有问题.includes(fresh.title))
-    return answer({hypotheses:asked.length===1?[...leadIdeas.slice(0,4),leadIdeas[0]]:[leadIdeas[4]]})
+    asked.push(c.purpose)
+    return answer({hypotheses:[]})
   }
   const j=await run({depth:'深度',includeHypotheses:true})
   assert.equal(j.status,'done',j.error)
-  assert.deepEqual(asked,[5,1])
-  assert.deepEqual([j.created,j.merged,j.hypotheses],[6,5,5])
-  assert.equal(j.trace!.saved.length,11)
-  assert.equal(j.trace!.saved.filter(x=>x.hypothesis).length,5)
-  assert.equal(j.trace!.skipped.length,1)
-  assert.equal(db.all('marketPoints').length,11)
+  assert.deepEqual(asked,[])
+  assert.deepEqual([j.created,j.merged,j.hypotheses,j.core,j.scenarios],[1,5,0,1,0])
+  assert.equal(j.trace!.saved.length,6)
+  assert.equal(j.trace!.reviews?.length,6)
+  assert.equal(j.trace!.skipped.length,0)
+  assert.equal(db.all('marketPoints').length,6)
   assert.ok(j.trace!.saved.filter(x=>x.merged).every(x=>x.added===1&&x.refs[0]==='W1-1'))
 })
 test('显式限定原文、关闭补充或旧请求未传开关时，不会触发额外推演',async t=>{
   const {tools,run,calls}=fixture(t)
   tools.fetch=async()=>''
-  assert.deepEqual((['快速','标准','深度'] as const).map(depth=>marketLeadGoal({...blankMarketRequest(),depth})),[2,4,6])
+  assert.deepEqual((['快速','标准','深度'] as const).map(depth=>marketLimits[depth]),[2,4,6])
   for(const patch of [{includeHypotheses:true,focus:'只找真实买家访谈'},{includeHypotheses:true,focus:'只收录原文，不要 AI 假设'},{includeHypotheses:false},{includeHypotheses:undefined}]){
     const j=await run(patch)
     assert.equal(j.status,'done',j.error)
     assert.equal(j.created,0)
-    assert.equal(j.leadGoal,0)
+    assert.equal(j.limit,2)
+    assert.equal(allowHypotheses(j.request),false)
   }
   assert.ok(!calls.some(c=>c.purpose==='hypothesis'))
 })
-test('推演不能只更换 6A 与 5A 或改写办号措辞，第二轮转去核实不同的购号事件',async t=>{
+test('推演不能只更换 6A 与 5A 或改写办号措辞，去重后保留一条也不再补齐',async t=>{
   const {db,tools,run,action}=fixture(t),base=tools.generate
   action('marketSave',{fields:{...leadIdeas[0],levels:['6A']}})
   tools.search=async()=>[]
-  const gaps:number[]=[]
+  let passes=0
   tools.generate=async(c,s)=>{
     if(c.purpose!=='hypothesis')return base(c,s)
-    gaps.push((c.input as {需新增:number}).需新增)
-    return answer({hypotheses:gaps.length===1?[{...leadIdeas[0],title:'公司要开分店，我要不要再办一个5A手机号？',topic:'分店开业'},leadIdeas[3]]:[leadIdeas[4]]})
+    passes++
+    assert.ok(!JSON.stringify(c.input).includes('需新增'))
+    return answer({hypotheses:[{...leadIdeas[0],title:'公司要开分店，我要不要再办一个5A手机号？',topic:'分店开业'},leadIdeas[3]]})
   }
   const j=await run({includeHypotheses:true})
   assert.equal(j.status,'done',j.error)
-  assert.deepEqual(gaps,[2,1])
+  assert.equal(passes,1)
   assert.match(j.trace!.skipped[0].reason,/重复/)
-  assert.equal(j.created,2)
+  assert.equal(j.created,1)
   assert.equal(db.all('marketPoints').filter(p=>p.title.includes('分店')).length,1)
 })
 test('文章转述“我碰到过一个创业者”不能当亲述，中文金额也须与本条引用原文一致',async t=>{
@@ -571,7 +587,7 @@ test('文章转述“我碰到过一个创业者”不能当亲述，中文金�
   assert.equal(point.sources[0].type,'间接需求')
   assert.equal(point.sources[0].quote,quote)
 })
-test('补充假设仍受本次预算、权限和停止按钮控制。费用不足时保留已经找到的原文',async t=>{
+test('复核与推演均受预算、权限和停止控制。预算不足时保留原文记录，不写入未经复核的需求',async t=>{
   const {db,runner,tools,run,admin,start}=fixture(t),base=tools.generate
   let supplemental=0
   tools.generate=async(c,s)=>{
@@ -580,11 +596,12 @@ test('补充假设仍受本次预算、权限和停止按钮控制。费用不�
     return base(c,s)
   }
   const j=await run({includeHypotheses:true})
-  assert.equal(j.status,'done',j.error)
-  assert.match(j.shortfall!,/预算/)
+  assert.equal(j.status,'failed')
+  assert.match(j.error,/预算/)
+  assert.equal(j.trace?.pages[0].excerpt,direct)
   assert.equal(supplemental,0)
   assert.ok(j.estimate<j.request.budget)
-  assert.equal(j.created,1)
+  assert.equal(j.created,0)
   tools.fetch=async()=>''
   let enter!:()=>void,resume!:()=>void
   const waiting=new Promise<void>(resolve=>enter=resolve),barrier=new Promise<void>(resolve=>resume=resolve)
@@ -597,9 +614,9 @@ test('补充假设仍受本次预算、权限和停止按钮控制。费用不�
   runner.cancel(db,admin,id);resume()
   await wait(10)
   assert.equal(db.need('marketJobs',id).status,'cancelled')
-  assert.equal(db.all('marketPoints').length,1)
+  assert.equal(db.all('marketPoints').length,0)
 })
-test('推演不复活忽略项，不接受假引文和服务问题，两轮仍不足时如实报告',async t=>{
+test('推演不复活忽略项，不接受假引文和服务问题，过滤后如实结束',async t=>{
   const {db,tools,run,action}=fixture(t),base=tools.generate
   const saved=action('marketSave',{fields:leadIdeas[1]})
   const p=db.need('marketPoints',saved.id)
@@ -609,18 +626,18 @@ test('推演不复活忽略项，不接受假引文和服务问题，两轮仍�
   tools.generate=async(c,s)=>{
     if(c.purpose!=='hypothesis')return base(c,s)
     rounds++
-    return answer({hypotheses:rounds===1?[leadIdeas[1],{...leadIdeas[0],title:'6A手机号最低消费怎么抵扣？'}]:
-      [{...leadIdeas[1],decision:'据调查显示，98%的客户都想购买。'},leadIdeas[2]]})
+    return answer({hypotheses:[leadIdeas[1],{...leadIdeas[0],title:'6A手机号最低消费怎么抵扣？'},
+      {...leadIdeas[1],decision:'据调查显示，98%的客户都想购买。'},leadIdeas[2]]})
   }
-  const j=await run({includeHypotheses:true})
+  const j=await run({depth:'标准',includeHypotheses:true})
   assert.equal(j.status,'done',j.error)
-  assert.equal(rounds,2)
+  assert.equal(rounds,1)
   assert.deepEqual([j.created,j.hypotheses,j.pending,j.trace!.skipped.length],[1,1,1,3])
-  assert.match(j.shortfall!,/未达到新增目标/)
+  assert.equal(j.shortfall,undefined)
   assert.equal(db.need('marketPoints',p.id).ignored,true)
   assert.equal(db.all('marketPoints').length,2)
 })
-test('已有原文时补充调用失败，保留已提炼的线索。再次找到真实依据可以验证已有 AI 假设',async t=>{
+test('已有原文时不单独调用补充。再次找到真实依据可以验证已有 AI 假设',async t=>{
   const {db,tools,run}=fixture(t),base=tools.generate
   tools.generate=async(c,s)=>{
     if(c.purpose==='hypothesis')throw Error('测试服务暂时不可用')
@@ -630,12 +647,14 @@ test('已有原文时补充调用失败，保留已提炼的线索。再次找�
   assert.equal(first.status,'done',first.error)
   assert.equal(first.created,1)
   assert.equal(first.hypotheses,0)
-  assert.ok(first.shortfall)
+  assert.equal(first.shortfall,undefined)
+  tools.fetch=async()=>''
   tools.generate=async(c,s)=>c.purpose==='hypothesis'?answer({hypotheses:leadIdeas.slice(0,2)}):base(c,s)
   const second=await run({includeHypotheses:true})
   assert.equal(second.created,2)
   const id=second.trace!.saved.find(x=>x.title.includes('6A'))!.id
   tools.generate=async(c,s)=>c.purpose==='demand'?answer({demands:[{...leadIdeas[0],levels:['6A']}],summary:'原文补充'}):base(c,s)
+  tools.search=async()=>[{url:url+'/new',title:'连锁店用号经历'}]
   tools.fetch=async()=>'我公司要开分店，我要不要另办一个6A手机号？方便客户记住新店的联系方式。'
   const later=await run()
   assert.equal(later.merged,1)
@@ -810,7 +829,7 @@ test('北京时间到点启动一次全新探索。零原文也能新增 6 条�
   assert.equal(j.request.focus,'')
   assert.equal(j.request.budget,.5)
   assert.equal(j.request.provider,'deepseek')
-  assert.deepEqual([j.created,j.hypotheses,j.pending,j.leadGoal],[6,6,6,6])
+  assert.deepEqual([j.created,j.hypotheses,j.pending,j.limit],[6,6,6,6])
   assert.ok(j.estimate<=j.request.budget)
   const [notice]=db.notices(admin.member.id)
   assert.equal(notice.target,j.id)
@@ -1144,12 +1163,11 @@ test('检查卡片整段表达、引用、旧别名和评分，保留买家异�
   assert.equal(customerIssue('','需要靓号商务名片的创业者'),undefined)
 })
 
-test('混合原文、提炼和补充假设逐条过滤，拦截不占目标也不把原话传回下一轮',async t=>{
+test('混合原文、提炼和推演假设逐条过滤，拦截后不把原话传给复核',async t=>{
   const {db,tools,run,calls,searched}=fixture(t),base=tools.generate
   const insult='报手机号时，客户听到尾号250就笑，我该换号吗？'
   const middle='客户只问了价，我要不要先垫钱拿下这个5A手机号？'
   const source='我在商会看到身边人换手机号，想找个更方便记住的号码。'
-  let gap=0
   tools.search=async q=>{
     searched.push(q)
     return [{title:insult,url:url+'/skip'},{title:'商会选号',url,summary:source}]
@@ -1158,18 +1176,14 @@ test('混合原文、提炼和补充假设逐条过滤，拦截不占目标也�
   tools.generate=async(c,s)=>{
     if(c.purpose==='demand'){
       calls.push(c)
-      return answer({demands:[{...proposal(),voice:insult},{...proposal(middle),audience:'全国手机靓号同行及渠道商'}],summary:insult})
-    }
-    if(c.purpose==='hypothesis'){
-      calls.push(c)
-      gap++
-      return answer({hypotheses:gap===1?[{...leadIdeas[0],next:middle},leadIdeas[1]]:[leadIdeas[2]]})
+      return answer({demands:[{...proposal(),voice:insult},{...proposal(middle),audience:'全国手机靓号同行及渠道商'}],
+        hypotheses:[{...leadIdeas[0],next:middle},leadIdeas[1],leadIdeas[2]],summary:insult})
     }
     return base(c,s)
   }
-  const job=await run({includeHypotheses:true})
+  const job=await run({depth:'深度',includeHypotheses:true})
   assert.equal(job.status,'done',job.error)
-  assert.deepEqual([job.created,job.hypotheses,gap,job.trace!.skipped.length],[2,2,2,3])
+  assert.deepEqual([job.created,job.hypotheses,job.trace!.skipped.length],[2,2,3])
   assert.ok(job.trace!.skipped.every(s=>s.title==='已拦截'))
   assert.deepEqual(job.trace!.pages.map(p=>p.excerpt),[source])
   assert.ok(db.all('marketPoints').every(p=>!marketContentIssue(p,p.sources)&&p.confidence==='待验证'))
@@ -1181,7 +1195,7 @@ test('自动选题过滤不合适的检索词，下一轮可以搜索终端需�
   const {run,tools,searched}=fixture(t),base=tools.generate
   let count=0
   tools.generate=async(c,s)=>{
-    if(c.purpose==='plan'&&!count++)return answer({angle:'圈层与社会认同',direction:'研究商会活动',query:'靓号渠道商 采购 代卖 意愿'})
+    if(c.purpose==='plan'&&!count++)return answer({lens,angle:'圈层与社会认同',direction:'研究商会活动',query:'靓号渠道商 采购 代卖 意愿'})
     return base(c,s)
   }
   const j=await run({depth:'标准'})
@@ -1278,7 +1292,7 @@ test('只有腕表资料也能提炼手机靓号假设，跨行业原话、价�
   tools.fetch=async()=>ref
   const base=tools.generate
   tools.generate=async(c,s)=>{
-    if(c.purpose==='plan')return answer({angle:'商务身份与个人形象',direction:'企业主是否会为低调表达选购手机靓号',query:'高端腕表 商务社交 低调表达'})
+    if(c.purpose==='plan')return answer({lens,angle:'商务身份与个人形象',direction:'企业主是否会为低调表达选购手机靓号',query:'高端腕表 商务社交 低调表达'})
     if(c.purpose!=='demand')return base(c,s)
     calls.push(c)
     return answer({demands:[{...proposal(),band:'5–10 万元',ratings:ratings(96)},
@@ -1290,7 +1304,7 @@ test('只有腕表资料也能提炼手机靓号假设，跨行业原话、价�
   assert.equal(j.pending,1)
   assert.equal(j.trace?.skipped.length,1)
   assert.deepEqual(j.trace?.crossIndustryRefs,['W1-1'])
-  assert.match(JSON.stringify(calls.at(-1)?.input),/跨行业参考/)
+  assert.match(JSON.stringify(calls.find(c=>c.purpose==='demand')?.input),/跨行业参考/)
   const [p]=db.all('marketPoints')
   assert.equal(p.sources[0].crossIndustry,true)
   assert.equal(p.sources[0].type,'潜在需求')
@@ -1321,9 +1335,9 @@ test('自主多轮补查按缺少的材料转换领域，关键词由模型决�
   assert.equal(researchStep([plans[0]],[],marketDirections[8].name)?.label,'核对大额交易')
   const base=tools.generate
   tools.generate=async(c,s)=>{
-    if(c.purpose==='select')return base(c,s)
+    if(c.purpose==='select'||c.purpose==='review')return base(c,s)
     calls.push(c)
-    if(c.purpose==='plan')return answer({angle:'商务身份与个人形象',direction:'客户初次见面是否愿意为形象而换号码？',query:plans[searched.length]})
+    if(c.purpose==='plan')return answer({lens,angle:'商务身份与个人形象',direction:'客户初次见面是否愿意为形象而换号码？',query:plans[searched.length]})
     const p=proposal()
     p.evidence.push({...p.evidence[0],ref:'W2-1',channel:'人物访谈'})
     return answer({demands:[{...p,discovery:'潜在推理'}],summary:'以外部消费案例对照'})
@@ -1465,7 +1479,7 @@ test('自动探索不以普通资费开题，指定服务问题和确实阻碍�
   assert.equal(highValueBlocker([{...p.sources[0],quote:blocker.replace('三十万元','500元')}]),false)
   assert.equal(highValueBlocker([{...p.sources[0],crossIndustry:true}]),false)
   assert.equal(highValueBlocker([{...p.sources[0],type:'间接需求'}]),false)
-  tools.generate=async(c,s)=>c.purpose==='plan'?answer({angle:'重大选购决策',direction:'资费问题',query:'手机靓号 停机保号 最低消费'}):base(c,s)
+  tools.generate=async(c,s)=>c.purpose==='plan'?answer({lens,angle:'重大选购决策',direction:'资费问题',query:'手机靓号 停机保号 最低消费'}):base(c,s)
   const n=searched.length,ignored=await run()
   assert.equal(searched.length,n)
   assert.equal(ignored.created,0)
@@ -1549,4 +1563,253 @@ test('存量库升级只执行一次，原任务、引文、历史评分、收�
   action('marketSave',{...value,fields:{...value,ratings:ratings(85)}})
   assert.deepEqual(db.need('marketPoints',value.id).previousRatings,old.ratings)
   assert.equal(marketScore(db.need('marketPoints',value.id).ratings)?.score,85)
+})
+
+test('历史召回在千条库中能找到旧问题，未因预算、地域、号型不同排除，传给模型的历史有界',async t=>{
+  const {db,action,run,tools,calls}=fixture(t)
+  const old=action('marketSave',{fields:{...fields('公司刚成立时要花两万元购置商务手机号吗？'),category:'事业发展与消费升级',topic:'创业成立公司',
+    audience:'初创企业主',band:'1–3 万元',region:'深圳',carriers:['移动'],levels:['4A'],scene:'新公司注册',decision:'首次对外选购',need:'第一张商务名片'}})
+  const seed=db.need('marketPoints',old.id)
+  db.write(()=>{
+    for(let i=0;i<1000;i++)db.put('marketPoints',{...seed,...emptyMarketFields('数字偏好与情感价值'),id:'filler-'+i,updatedAt:seed.updatedAt+i+1,
+      title:'给亲友的生日纪念手机号 '+i,scene:'家人生日',audience:'家庭礼赠客户',cause:'生日纪念',decision:'收礼人是否喜欢纪念数字'})
+  })
+  const ctx=marketBackground(db)
+  assert.equal(ctx.context.recent.includes(seed.title),false)
+  assert.match(ctx.context.distribution!.join(' '),/已收录 1001 条/)
+  const candidate={...leadIdeas[1],title:'创业初期，要为第一张数字名片购置5A手机号吗？',stage:'认知' as const,audience:'创业者',scene:'第一次印名片',levels:['5A'],carriers:['电信'],region:'成都'}
+  assert.equal(recallIndex(ctx.points)(candidate,8)[0].id,seed.id)
+  const base=tools.generate
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='plan')return answer({lens:{...lens,customer:'创业者'},angle:'商务身份与个人形象',direction:'创业者的第一张数字名片',query:'新公司 商务靓号 购买'})
+    if(c.purpose==='demand')return answer({demands:[],hypotheses:[candidate],summary:'新公司用号'})
+    if(c.purpose==='review'){
+      calls.push(c)
+      return answer({reviews:[{...verdict('C1'),target:'H1',kind:'重复跳过',novelty:9,reason:'创业期首次购置商务用号的决策没有改变'}]})
+    }
+    return base(c,s)
+  }
+  const j=await run({includeHypotheses:true})
+  assert.equal(j.status,'done',j.error)
+  assert.equal(j.duplicates,1)
+  assert.equal(j.created,0)
+  assert.ok(j.trace!.recalled!.some(v=>v.id===seed.id))
+  const review=calls.find(c=>c.purpose==='review')!.input as {历史:{title:string}[]}
+  assert.ok(review.历史.length<=8)
+  assert.equal(review.历史[0].title,seed.title)
+  assert.ok(j.trace!.recalled!.length<=16)
+  assert.equal(db.all('marketPoints').length,1001)
+})
+
+test('历史规划兼容旧任务，连续命中相同客群时提示缺口，空研究也记入，不强制客户配额',()=>{
+  const historical=Array.from({length:7},(_,i)=>({direction:marketDirections[i].name,plan:'创业者第一次对外换商务手机号'}))
+  const c=coverageMemory([],historical)
+  assert.ok(!c.opportunities.includes(customerChecks[0][0]))
+  assert.equal(c.recentPlans.length,7)
+  assert.match(c.distribution.join(' '),/创业者、中小企业主 7/)
+  assert.ok(!c.opportunities.some(s=>s.includes('渠道商')))
+})
+
+test('自主检索去除近期关键词的换序重复，支持转向未覆盖的客群与主动提前结束',async t=>{
+  const {run,tools,searched,calls}=fixture(t)
+  const base=tools.generate
+  tools.fetch=async()=>''
+  const first=await run()
+  const q=first.trace!.events.find(e=>e.step==='web_search')!.detail.split(' · ')[1]
+  const queries=[q.split(' ').reverse().join(' '),'个人品牌 手机靓号 访谈','纪念礼赠 号码 接受意愿']
+  let i=0
+  tools.generate=async(c,s)=>{
+    if(c.purpose!=='plan')return base(c,s)
+    const query=queries[i++]
+    if(i===3)return answer({query,direction:'转向礼赠用号',switchTo:{angle:'数字偏好与情感价值',lens:{...lens,customer:'礼赠客户'}}})
+    return answer({query,direction:'个人品牌研究',lens,angle:'商务身份与个人形象'})
+  }
+  const next=await run({depth:'深度'})
+  assert.equal(next.status,'done',next.error)
+  assert.deepEqual(searched,[q,...queries.slice(1)])
+  assert.equal(next.lens?.customer,'礼赠客户')
+  assert.ok(next.trace!.events.some(e=>e.step==='切换研究对象'))
+  tools.generate=async(c,s)=>c.purpose==='plan'?answer({query:'结束',lens,direction:'现有选题已充分覆盖',angle:'圈层与社会认同'}):base(c,s)
+  const stopped=await run({includeHypotheses:true})
+  assert.equal(stopped.status,'done')
+  assert.deepEqual([stopped.created,stopped.searches,stopped.found],[0,0,0])
+  assert.ok(!calls.some(c=>c.purpose==='hypothesis'))
+})
+
+test('无原文推演可主动返回空数组，没有补齐循环，也没有不必要的复核',async t=>{
+  const {run,tools,calls}=fixture(t),base=tools.generate
+  tools.search=async()=>[]
+  tools.generate=async(c,s)=>{
+    if(c.purpose!=='hypothesis')return base(c,s)
+    calls.push(c)
+    return answer({hypotheses:[]})
+  }
+  const j=await run({depth:'深度',includeHypotheses:true})
+  assert.equal(j.status,'done',j.error)
+  assert.deepEqual([j.created,j.found,j.shortfall],[0,0,undefined])
+  assert.equal(calls.filter(c=>c.purpose==='hypothesis').length,1)
+  assert.ok(!calls.some(c=>c.purpose==='review'))
+})
+
+test('联网与独立假设共同复核，换说法重复跳过，确有不同决策的细分场景单独保存',async t=>{
+  const {db,run,tools,calls}=fixture(t),base=tools.generate
+  const distinct={...leadIdeas[3],title:'已有商务手机号，收到同行推荐后，要不要另加私人号分开使用？'}
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='demand')return answer({demands:[proposal()],hypotheses:[{...leadIdeas[1],title:'朋友聚会上大家用连号，我的普通手机号需要跟着换吗？'},distinct],summary:'三个候选'})
+    if(c.purpose!=='review')return base(c,s)
+    calls.push(c)
+    return answer({reviews:[verdict('C1',['W1-1']),{...verdict('C2'),kind:'重复跳过',target:'C1',novelty:14,reason:'同伴示范引发的换号问题相同'},
+      {...verdict('C3'),kind:'新增细分场景',target:'C1',novelty:67,usability:92,reason:'同样由同行触发，但需要决定公私分离与双号持有'}]})
+  }
+  const job=await run({depth:'深度',includeHypotheses:true})
+  assert.equal(job.status,'done',job.error)
+  assert.deepEqual([job.core,job.scenarios,job.created,job.duplicates,job.hypotheses],[1,1,2,1,1])
+  assert.equal(calls.filter(c=>c.purpose==='review').length,1)
+  const [first,second]=job.trace!.saved.map(v=>db.need('marketPoints',v.id))
+  assert.equal(second.review?.relatedId,first.id)
+  assert.equal(second.review?.kind,'新增细分场景')
+  assert.equal(second.review?.novelty,67)
+  assert.equal(second.confidence,'待验证')
+  assert.equal(marketScore(second.ratings)?.score,86)
+  assert.equal(marketRecommendation(second),83.4)
+  assert.equal(marketRecommendation({...second,review:undefined}),86)
+  assert.equal(job.trace!.reviews?.[1].target,first.title)
+})
+
+test('复核剔除错误引用，部分支持不升级可信度，纯假设不能复用无关腕表原文和预算',async t=>{
+  const {db,run,tools}=fixture(t),base=tools.generate
+  const watch='购买二手高端腕表时，受访者想确认保卡和购买凭证是否齐全。'
+  tools.search=async()=>[{url,title:'经营者换号访谈'},{url:url+'-watch',title:'二手腕表消费访谈'}]
+  tools.fetch=async u=>u===url?direct:watch
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='select')return answer({picks:[1,2]})
+    if(c.purpose==='demand'){
+      const p=proposal(),ref={...p.evidence[0],ref:'W2-1'}
+      return answer({demands:[{...p,evidence:[...p.evidence,ref]},{...p,title:'换商务手机号担心老客户失联，该保留旧号吗？',need:'旧号码如何维持老客联络',band:'5–10 万元',evidence:[ref]}],summary:'需要检查类比边界'})
+    }
+    if(c.purpose!=='review')return base(c,s)
+    const removed={ref:'W2-1',relation:'无关',fresh:false,reason:'保卡与老客户转移没有共同决策机制'}
+    return answer({reviews:[{...verdict('C1'),evidence:[{ref:'W1-1',relation:'部分支持',fresh:true,reason:'只能说明同行可见性'},removed]},
+      {...verdict('C2'),evidence:[removed]}]})
+  }
+  const j=await run({includeHypotheses:true})
+  assert.equal(j.status,'done',j.error)
+  assert.deepEqual([j.created,j.pending,j.hypotheses],[2,2,1])
+  const [a,b]=j.trace!.saved.map(v=>db.need('marketPoints',v.id))
+  assert.equal(a.sources.length,1)
+  assert.deepEqual(j.trace!.saved[0].refs,['W1-1'])
+  assert.equal(a.sources[0].relation,'部分支持')
+  assert.equal(a.confidence,'待验证')
+  assert.deepEqual([b.sources,b.region,b.band,b.carriers,b.levels,b.origin],[[],'','',[],[],'AI 假设'])
+  assert.ok(!JSON.stringify(b).includes('腕表'))
+  const specified=await run({focus:'只要原文',includeHypotheses:true})
+  assert.equal(specified.created,0)
+  assert.ok(specified.trace?.skipped.some(s=>s.reason.includes('缺少相关原文')))
+})
+
+test('标题和错引不作证，跨卡交换引用、错认竞价主体时不能入库',async t=>{
+  const {db,run,tools}=fixture(t),base=tools.generate
+  const headline='手机靓号一场拍卖引来十七位竞买人'
+  tools.search=async()=>[{url,title:headline}]
+  tools.fetch=async()=>headline+'\n17人合计出价47轮，最后一位竞买人拍下了这个手机靓号。'
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='demand')return answer({demands:[proposal(),{...proposal('买家竞拍手机号一人出价47轮，为什么？'),evidence:[{...proposal().evidence[0],ref:'W1-2'}]}],summary:'候选需要核验'})
+    if(c.purpose==='review')return answer({reviews:[verdict('C1',['W1-1']),{...verdict('C2',['W1-1']),valid:false,reason:'合计轮次不等于单个买家的出价次数'}]})
+    return base(c,s)
+  }
+  const j=await run()
+  assert.equal(j.status,'done',j.error)
+  assert.equal(db.all('marketPoints').length,0)
+  assert.match(j.trace!.reviews![0].evidence[0].reason,/只有网页标题/)
+  assert.equal(j.trace!.reviews![1].evidence[0].relation,'无关')
+  assert.equal(j.trace!.skipped.length,2)
+})
+
+test('高价竞得后因协议条件反悔可研究。欠费、赔偿或普通套餐不算高价购号',async t=>{
+  const {tools,run,db}=fixture(t),base=tools.generate
+  const quote='男子以37460元的价格竞得手机靓号，拍下后才发现靓号过户有协议条件，需要每月最低消费600元、预存话费7200元，于是反悔了。'
+  tools.fetch=async()=>quote
+  tools.generate=async(c,s)=>c.purpose==='demand'?answer({demands:[{...proposal('拍下手机靓号才看到最低消费条件，我会放弃付款吗？'),
+    topic:'履约条件',need:'高价购号之前核实成交条件',decision:'竞买人发现过户条件后反悔。',evidence:[{...proposal().evidence[0],channel:'新闻媒体',type:'事件驱动需求'}]}],summary:'确认拒付原因'}):base(c,s)
+  const j=await run()
+  assert.equal(j.created,1,j.error)
+  const [source]=db.all('marketPoints')[0].sources
+  assert.ok(highValueBlocker([source]))
+  assert.ok(highValueBlocker([{...source,quote:quote.replace('37460','37,460')}]))
+  assert.ok(!highValueBlocker([{...source,quote:'我的手机靓号转网被要求赔偿37460元，最后放弃了转网。'}]))
+  assert.ok(!highValueBlocker([{...source,quote:'我办理了手机靓号，合约违约金37460元，放弃了转网。'}]))
+  assert.ok(!highValueBlocker([{...source,relation:'部分支持'}]))
+})
+
+test('跨网址的旧事件转载没有新的信息，不作深化。有效补证保留旧卡原分和作者',async t=>{
+  const {db,run,tools}=fixture(t),base=tools.generate
+  const first=await run(),seed=db.need('marketPoints',first.trace!.saved[0].id)
+  tools.search=async()=>[{url:url+'/b',title:'新页面'}]
+  tools.fetch=async()=>second
+  let fresh=false
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='demand')return answer({demands:[{...proposal('商会活动能不能促使我更换手机号？'),ratings:ratings(54)}],summary:'新来源'})
+    if(c.purpose==='review')return answer({reviews:[{...verdict('C1'),kind:'深化已有需求',target:'H1',novelty:20,
+      evidence:[{ref:'W1-1',relation:'直接支持',fresh,reason:fresh?'另一位买家亲述':'同一事件的转载'}]}]})
+    return base(c,s)
+  }
+  const duplicate=await run({seedId:seed.id,focus:'再核对材料'})
+  assert.deepEqual([duplicate.merged,duplicate.duplicates,duplicate.created],[0,1,0])
+  assert.deepEqual(db.need('marketPoints',seed.id),seed)
+  fresh=true
+  const more=await run({seedId:seed.id,focus:'补充新案例'})
+  assert.equal(more.merged,1,more.error)
+  const p=db.need('marketPoints',seed.id)
+  assert.equal(p.sources.length,2)
+  assert.deepEqual(p.review,seed.review)
+  assert.deepEqual(p.ratings,seed.ratings)
+  assert.equal(p.creator,seed.creator)
+  assert.equal(more.trace!.saved[0].review?.kind,'深化已有需求')
+  assert.deepEqual(more.trace!.saved[0].refs,['W1-1'])
+})
+
+test('复核期间关联对象修改或同期新增同一题，都不能越过事务复查',async t=>{
+  const {db,tools,run,action}=fixture(t),base=tools.generate
+  const p=action('marketSave',{fields:fields()})
+  const seed=db.need('marketPoints',p.id)
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='review'){
+      action('marketSave',{...seed,fields:{...seed,scene:'负责人已经更换，改为接班人择号'}})
+      return answer(mockReviews(c))
+    }
+    return base(c,s)
+  }
+  const j=await run()
+  assert.equal(j.status,'done',j.error)
+  assert.deepEqual([j.created,j.merged],[0,0])
+  assert.match(j.trace!.skipped[0].reason,/编辑/)
+  assert.equal(db.need('marketPoints',seed.id).sources.length,0)
+  const candidate=leadIdeas[2]
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='demand')return answer({demands:[],hypotheses:[candidate],summary:'新题'})
+    if(c.purpose==='review')action('marketSave',{fields:candidate})
+    return base(c,s)
+  }
+  const newer=await run({includeHypotheses:true})
+  assert.equal(newer.status,'done',newer.error)
+  assert.equal(newer.created,0)
+  assert.equal(newer.duplicates,1)
+  assert.equal(db.all('marketPoints').length,2)
+})
+
+test('同一轮审核时，无法核实目标和极低新颖性均不入库，同批补证只计一张卡',async t=>{
+  const {db,run,tools}=fixture(t),base=tools.generate
+  tools.fetch=async()=>direct+'\n'+second
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='demand')return answer({demands:[proposal(),{...proposal('是否值得为了和生意伙伴保持相同商务形象换手机号？'),evidence:[{...proposal().evidence[0],ref:'W1-2'}]}],
+      hypotheses:leadIdeas.slice(2,4),summary:'同批补证'})
+    if(c.purpose==='review')return answer({reviews:[verdict('C1',['W1-1']),{...verdict('C2',['W1-2']),kind:'深化已有需求',target:'C1'},
+      {...verdict('C3'),kind:'新增细分场景',target:'H999'},{...verdict('C4'),novelty:5}]})
+    return base(c,s)
+  }
+  const j=await run({depth:'标准',includeHypotheses:true})
+  assert.equal(j.status,'done',j.error)
+  assert.deepEqual([j.created,j.merged,j.duplicates,j.trace!.skipped.length],[1,0,1,2])
+  assert.deepEqual(j.trace!.saved[0].refs,['W1-1','W1-2'])
+  assert.equal(db.all('marketPoints')[0].sources.length,2)
 })

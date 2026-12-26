@@ -1,9 +1,13 @@
 import {ModelBadge,useDeepSeek} from './DeepSeek'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowUpRight,CalendarClock,ChevronDown,ChevronRight,Clock3,FileSearch,Globe2,Lightbulb,LoaderCircle,Plus,RefreshCw,RotateCcw,Sparkles,Square,Trash2} from 'lucide-react'
-import {author,clock,stamp} from '../shared/model'
+import {excludedConcept,expired} from '../shared/ideaLibrary'
+import {author,clock,stamp,dayKey} from '../shared/model'
 import {activeJob,audienceFocus,audiences,blankRequest,categoriesFor,depths,ideaKnowledge,ideaLimit,jobLabels,money,noveltyLevels,productModes,purposes,thinkModes,timeRanges,webLimits,webModes} from '../shared/creative'
 import type {IdeaJob,IdeaRequest,IdeaSchedule} from '../shared/creative'
+import {defaultSupply,rewriteParts} from '../shared/creative'
+import {requestParents} from '../shared/ideaLibrary'
+import {SupplyFields,RoundReview} from './IdeaSupply'
 import {api,message,useApp,useBusy} from './context'
 import type {Panel} from './context'
 import {Button,Choose,Drawer,Empty,ErrorText,Field,Label,Note,Segmented,Select,SubmitBar,Toggle,usePage} from './ui'
@@ -58,8 +62,8 @@ const showDays=(xs:number[])=>xs.length===7?'每天':xs.length===5&&[1,2,3,4,5].
 function useDefaults(m:Panel){
   const {state:s}=useApp()
   const [old]=useState(m.type==='ideaSchedule'?s.ideaSchedules.find(v=>v.id===m.id):undefined)
-  const [request,set]=useState<IdeaRequest>(()=>({...(old?.request??m.ideaRequest??blankRequest()),provider:'deepseek'}))
-  const [plan,change]=useState({title:old?.title||'',enabled:old?.enabled??false,weekdays:old?.weekdays||[1,2,3,4,5],time:old?.time||'09:00',review:old?.review??true})
+  const [request,set]=useState<IdeaRequest>(()=>({...(old?.request??m.ideaRequest??(m.key==='supply'?{...blankRequest(),count:5,product:'无需商品' as const}:blankRequest())),provider:'deepseek'}))
+  const [plan,change]=useState({title:old?.title||(m.key==='supply'?'每日创意供给':''),enabled:old?.enabled??false,weekdays:old?.weekdays||(m.key==='supply'?[1,2,3,4,5,6,0]:[1,2,3,4,5]),time:old?.time||'09:00',review:old?.review??true})
   return {old,request,plan,change,set}
 }
 export function IdeaRun({m}:{m:Panel}){
@@ -67,31 +71,37 @@ export function IdeaRun({m}:{m:Panel}){
   const {old,request:r,set,plan,change}=useDefaults(m)
   const [custom,customize]=useState(!!r.audience&&!audiences.some(a=>a===r.audience))
   const [paid,agree]=useState(false)
+  const [continuous,modeSupply]=useState(!!old?.supply||m.key==='supply')
+  const [supply,policy]=useState(old?.supply||m.supply||defaultSupply())
+  const fusion=r.mode==='创意融合',rewrite=r.mode==='营销改写',usesSeeds=fusion||r.mode==='创意延伸'
   const web=r.channel==='web',scheduled=m.type==='ideaSchedule',runNow=!scheduled||plan.enabled
-  const {ok,tools,content,recheck}=useConnection(web)
+  const canWeb=web||continuous&&supply.strategies.includes('外部灵感研究')
+  const {ok,tools,content,recheck}=useConnection(canWeb)
   const limits=webLimits[r.depth]
   const seed=s.assets.find(a=>a.id===r.seedId),selected=!!r.seedId
-  const label=web?'AI 联网研究':r.mode==='创意延伸'?'AI 延伸创意':r.mode==='完善灵感'?'AI 深度完善':'AI 自主构思'
-  const pendingBudget=runNow&&scheduled&&!r.budget
+  const label=continuous?'持续创意供给':rewrite?'改写营销表达':fusion?'AI 创意融合':web?'AI 联网研究':r.mode==='创意延伸'?'AI 延伸创意':r.mode==='完善灵感'?'AI 深度完善':'AI 自主构思'
+  const pendingBudget=runNow&&(scheduled||continuous)&&!r.budget
   const patch=(fields:Partial<IdeaRequest>)=>{set(prev=>({...prev,...fields}));agree(false)}
   const audience=custom?'custom':r.audience
-  const enable=!runNow||ok&&paid&&!pendingBudget
+  const enable=(!runNow||ok&&paid&&!pendingBudget)&&(!continuous||supply.strategies.length>0)&&(!fusion||!!r.autoSeed||!!r.partnerIds?.length)
   const continueFrom=m.key==='continue'?m.id:undefined
   const title=scheduled?old?'编辑定时研究':'新增定时研究':continueFrom?'继续研究':label
-  const seedRequired=['创意延伸','完善灵感'].includes(r.mode)
+  const seedRequired=(usesSeeds&&!r.autoSeed)||r.mode==='完善灵感'||rewrite
+  const available=s.assets.filter(a=>a.kind==='idea'&&a.state!=='out'&&!excludedConcept(a.title+a.description)&&(!usesSeeds||a.creative?.extendable!==false&&!expired(a,dayKey(s.now))))
+  const extra=continuous?{supply}:{}
   const submit=()=>task.run(async()=>{
     if(scheduled){
-      await act('ideaSchedule',{id:old?.id,updatedAt:old?.updatedAt,fields:{...plan,request:r},paid})
+      await act('ideaSchedule',{id:old?.id,updatedAt:old?.updatedAt,fields:{...plan,...extra,request:r},paid})
       back();toast(plan.enabled?'已启用定时研究':'定时研究已保存，当前未启用')
     }else{
-      const {id}=await api<{id:string}>('ideas/run',{request:r,paid,previousId:continueFrom})
+      const {id}=await api<{id:string}>('ideas/run',{...extra,request:r,paid,previousId:continueFrom})
       await refresh()
       back();show({type:'ideaTask',id})
     }
   })
   return <Drawer size="large" className="idea-modal" title={title} sub={(s.knowledge[0]||ideaKnowledge).brand+' · '+(scheduled?'按北京时间运行':web?'先阅读网页正文，再提炼创意':'结果默认待确认')} onSubmit={submit} busy={task.busy}
-    footer={<SubmitBar {...task} label={scheduled?'保存计划':web?'开始联网研究':'开始构思'} disabled={!enable||seedRequired&&!seed||custom&&!r.audience.trim()}>
-      {runNow&&<label className="idea-consent"><input type="checkbox" checked={paid} onChange={e=>agree(e.target.checked)}/>{scheduled?'同意按计划和每次预算调用付费服务':'同意本次 DeepSeek 调用可能产生的费用'}</label>}
+    footer={<SubmitBar {...task} label={scheduled?'保存计划':continuous?'开始今日供给':rewrite?'生成对照':web?'开始联网研究':'开始构思'} disabled={!enable||seedRequired&&!seed||custom&&!r.audience.trim()}>
+      {runNow&&<label className="idea-consent"><input type="checkbox" checked={paid} onChange={e=>agree(e.target.checked)}/>{continuous?'同意在每日上限内调用付费服务':scheduled?'同意按计划和每次预算调用付费服务':'同意本次 DeepSeek 调用可能产生的费用'}</label>}
     </SubmitBar>}>
     <div className="stack">
       {scheduled&&<>
@@ -105,34 +115,51 @@ export function IdeaRun({m}:{m:Panel}){
           </Field>
         </div>
         <div className="row-between wrap">
-          <label className="inline"><Toggle value={plan.enabled} onChange={enabled=>change({...plan,enabled})} label="启用计划"/>启用计划</label>
-          <label className="inline"><Toggle value={plan.review} onChange={review=>change({...plan,review})} label="入库后人工确认"/>入库后人工确认</label>
+          <label className="inline"><Toggle value={plan.enabled} onChange={enabled=>{change({...plan,enabled});agree(false)}} label="启用计划"/>启用计划</label>
+          {!continuous&&<label className="inline"><Toggle value={plan.review} onChange={review=>{change({...plan,review});agree(false)}} label="入库后人工确认"/>入库后人工确认</label>}
         </div>
         {!plan.review&&<Note tone="warn">通过校验的结果自动收录，建议优化的创意仍会保留待确认。</Note>}
         <div className="divider"/>
-        <Segmented items={[['think','AI 自主构思'],['web','AI 联网研究']]} value={r.channel} onChange={channel=>{
-          patch({...blankRequest(channel),provider:r.provider,audience:r.audience,purpose:r.purpose,categories:r.categories,focus:r.focus,count:r.count})
+        <Segmented items={[['think','AI 自主构思'],['web','AI 联网研究'],['supply','持续创意供给']]} value={continuous?'supply':r.channel} onChange={channel=>{
+          const enabling=channel==='supply'
+          modeSupply(enabling)
+          change({...plan,review:enabling||plan.review,title:plan.title||(enabling?'每日创意供给':'')})
+          set({...blankRequest(channel==='web'?'web':'think'),audience:r.audience,purpose:r.purpose,
+            focus:r.focus,count:r.count||(enabling?5:0),product:enabling?'无需商品':'AI 判断'})
+          agree(false)
         }}/>
       </>}
+      {continuous&&<SupplyFields value={supply} onChange={v=>{policy(v);agree(false)}}/>}
       {content}
       {tools&&(tools.source==='未配置'||tools.temporary)&&(s.space==='demo'&&s.companyExists?<Note tone="warn">已有正式空间，请在正式空间运行付费服务。</Note>:<ApiConnection temporary={!!tools.temporary} expanded={tools.temporaryOnly} recheck={()=>{agree(false);recheck()}}/>)}
       {continueFrom&&<Note>沿用上次条件和创意库记录，联网研究会跳过上次已阅读的网址。可在补充要求中指定新的方向。</Note>}
       {seed&&<div className="idea-seed"><Lightbulb size={17}/><div><small>原始灵感 · 保留原稿</small><strong>{seed.title}</strong></div></div>}
-      {!selected&&!old&&<div className="idea-examples">
+      {!continuous&&!selected&&!old&&!usesSeeds&&!rewrite&&<div className="idea-examples">
         <small>试试这些方向</small>
         <div className="choices">{web?webExamples.map(([mode,subject,focus])=><button key={mode} type="button" onClick={()=>patch({mode,subject,focus,range:mode==='营销节点研究'?'未来30天':'AI 判断'})}>{subject||'未来 30 天'}</button>):
           presets.map(([audience,purpose,focus],i)=><button key={audience} type="button" onClick={()=>{customize(false);patch({audience,purpose,focus,mode:'指定方向'})}}>{['中高端获客','老号升级','消费观点','家庭礼赠','数字审美'][i]}</button>)}</div>
       </div>}
       <div className="form-grid">
-        <Field label={web?'研究模式':'构思模式'}>
-          <Select aria={web?'研究模式':'构思模式'} value={r.mode} options={web?webModes:thinkModes} onChange={mode=>patch({mode,
+        {!continuous&&<Field label={web?'研究模式':'构思模式'}>
+          <Select aria={web?'研究模式':'构思模式'} value={r.mode} options={web?webModes:thinkModes.filter(k=>!scheduled||k!=='营销改写')} onChange={mode=>patch({mode,partnerIds:[],autoSeed:false,
+            seedId:web||['创意延伸','创意融合','完善灵感','营销改写'].includes(mode)?r.seedId:'',
+            count:mode==='营销改写'?1:r.count,part:undefined,
             ...(mode==='营销节点研究'?{range:'未来30天' as const}:r.mode==='营销节点研究'?{range:'AI 判断' as const}:{}),
             ...(mode==='商品特征'?{product:'结合商品库' as const}:{})})}/>
-        </Field>
-        <Field label="期望数量"><Select aria="期望数量" value={String(r.count)} options={[['0','AI 判断'],...Array.from({length:ideaLimit},(_,i)=>[String(i+1),(i+1)+' 条'] as const)]} onChange={v=>patch({count:Number(v)})}/></Field>
-        {(seedRequired||scheduled&&selected)&&<Field label="选择原始创意" wide required>
-          <Select value={r.seedId} aria="选择原始创意" options={[['','请选择'],...s.assets.filter(a=>a.kind==='idea').map(a=>[a.id,a.title] as const)]} onChange={seedId=>patch({seedId})}/>
         </Field>}
+        {rewrite?<Field label="调整范围"><Select value={r.part||'标题与正文'} aria="调整范围" options={rewriteParts} onChange={part=>patch({part})}/></Field>:
+        <Field label={continuous?'每轮期望数量':'期望数量'}><Select aria="期望数量" value={String(r.count)} options={[['0','AI 判断'],...Array.from({length:ideaLimit},(_,i)=>[String(i+1),(i+1)+' 条'] as const)]} onChange={v=>patch({count:Number(v)})}/></Field>}
+        {usesSeeds&&<label className="inline field wide"><Toggle label="AI 自动选择母题" value={!!r.autoSeed} onChange={autoSeed=>patch({autoSeed,seedId:'',partnerIds:[]})}/>AI 自动选择母题</label>}
+        {(seedRequired||scheduled&&selected)&&<Field label="选择原始创意" wide required>
+          <Select value={r.seedId} aria="选择原始创意" options={[['','请选择'],...available.map(a=>[a.id,a.title] as const)]} onChange={seedId=>patch({seedId,partnerIds:r.partnerIds?.filter(id=>id!==seedId)})}/>
+        </Field>}
+        {fusion&&!r.autoSeed&&<Field label="融合母题" wide required hint="连同原始创意，共可选择 2 至 4 个不同的母题。">
+          {(r.partnerIds||[]).map(id=><button className="outline-row" key={id} type="button" onClick={()=>patch({partnerIds:r.partnerIds!.filter(k=>k!==id)})}><span className="grow">{available.find(a=>a.id===id)?.title}</span>移除</button>)}
+          {(r.partnerIds||[]).length<3&&<Select aria="添加融合母题" value="" options={[['','选择另一条创意'],...available.filter(a=>!requestParents(r).includes(a.id)).map(a=>[a.id,a.title] as const)]}
+            onChange={id=>id&&patch({partnerIds:[...r.partnerIds||[],id]})}/>}
+        </Field>}
+        {rewrite&&<div className="field wide"><small>原始构思、商品与研究依据保持不变。生成后先比较，由你决定是否使用新版本。</small></div>}
+        {!rewrite&&<>
         <Field label="目标客户">
           <Select aria="目标客户" value={audience} options={[['','继承企业目标客户'],...audiences,['custom','自定义客户']]} onChange={v=>{
             customize(v==='custom');patch({audience:v==='custom'?'':v})
@@ -141,8 +168,8 @@ export function IdeaRun({m}:{m:Panel}){
         </Field>
         <Field label="营销目的"><Select aria="营销目的" value={r.purpose} onChange={purpose=>patch({purpose})} options={[['','不指定'],...purposes]}/></Field>
         {Object.hasOwn(audienceFocus,r.audience)&&<div className="field wide"><small>研究时会考虑　{audienceFocus[r.audience]}</small></div>}
-        {web&&<>
-          <Field label="指定研究对象" wide><input className="control" aria-label="指定研究对象" value={r.subject} maxLength={240} onChange={e=>patch({subject:e.target.value})} placeholder="品牌、行业、公开网站或关键词"/></Field>
+        {canWeb&&<>
+          {web&&<Field label="指定研究对象" wide><input className="control" aria-label="指定研究对象" value={r.subject} maxLength={240} onChange={e=>patch({subject:e.target.value})} placeholder="品牌、行业、公开网站或关键词"/></Field>}
           <Field label="研究深度"><Select aria="研究深度" value={r.depth} options={depths} onChange={depth=>patch({depth})}/></Field>
           <Field label="时间范围"><Select aria="时间范围" value={r.range} options={timeRanges} onChange={range=>patch({range})}/></Field>
           {r.range==='自定义'&&<>
@@ -150,21 +177,22 @@ export function IdeaRun({m}:{m:Panel}){
             <Field label="结束日期"><input className="control" aria-label="结束日期" type="date" min={r.from} value={r.to} onChange={e=>patch({to:e.target.value})} required/></Field>
           </>}
         </>}
-        <Field label="商品关联"><Select aria="商品关联" disabled={r.mode==='商品特征'} value={r.product} options={productModes} onChange={product=>patch({product})}/></Field>
+        <Field label="商品关联"><Select aria="商品关联" disabled={r.mode==='商品特征'} value={r.product} options={continuous?productModes.filter(m=>m!=='结合商品库'):productModes} onChange={product=>patch({product})}/></Field>
         <Field label="创新程度"><Select aria="创新程度" value={r.novelty} options={noveltyLevels} onChange={novelty=>patch({novelty})}/></Field>
+        </>}
         <Field label="补充要求" wide><textarea rows={3} aria-label="补充要求" className="control" maxLength={800} value={r.focus} onChange={e=>patch({focus:e.target.value})} placeholder={web?'希望参考哪些做法？请勿填写客户隐私和内部报价。':'可指定标价范围、传播角度或希望避开的方向。'}/></Field>
       </div>
-      <details className="idea-disclosure"><summary>创意分类 · {r.categories.length?'已选 '+r.categories.length+' 项':'不限'}<ChevronDown size={15}/></summary>
+      {!rewrite&&<details className="idea-disclosure"><summary>创意分类 · {r.categories.length?'已选 '+r.categories.length+' 项':'不限'}<ChevronDown size={15}/></summary>
         <Choose items={categoriesFor(s.ideaConfig[0]?.custom)} selected={r.categories} onChange={categories=>patch({categories})}/>
-      </details>
-      <details className="idea-disclosure" open={scheduled||!!r.budget}>
-          <summary>调用预算 · {r.budget?'每次 ¥'+money(r.budget):scheduled?'启用时必填':'可选'}<ChevronDown size={15}/></summary>
-          <div className="idea-money">{([['budget','每次预算'],['searchRate','每次搜索单价'],['fetchRate','每页阅读单价']] as const).map(([k,t])=>
-            (web||k==='budget')&&<Field key={k} label={t+'（元）'}><input type="number" className="control" step="0.0001" min="0" max="10000" aria-label={t} placeholder="未设" value={r[k]||''} onChange={e=>patch({[k]:Number(e.target.value)})}/></Field>
+      </details>}
+      <details className="idea-disclosure" open={scheduled||continuous||!!r.budget}>
+          <summary>调用预算 · {r.budget?(continuous?'每日 ¥':'每次 ¥')+money(r.budget):continuous?'每日上限必填':scheduled?'启用时必填':'可选'}<ChevronDown size={15}/></summary>
+          <div className="idea-money">{([['budget',continuous?'每日费用上限':'每次预算'],['searchRate','每次搜索单价'],['fetchRate','每页阅读单价']] as const).map(([k,t])=>
+            (canWeb||k==='budget')&&<Field key={k} label={t+'（元）'}><input type="number" className="control" step="0.0001" min="0" max="10000" aria-label={t} placeholder="未设" value={r[k]||''} onChange={e=>patch({[k]:Number(e.target.value)})}/></Field>
           )}</div>
-          <small>Flash 按高峰价预估，每百万输入 2 元、输出 8 元。{web&&'搜索和阅读按配置单价计。'} 以 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing" target="_blank" rel="noreferrer">DeepSeek 实际账单</a> 为准。</small>
+          <small>Flash 按高峰价预估，每百万输入 2 元、输出 8 元。{canWeb&&'搜索和阅读按配置单价计。'} 以 <a href="https://api-docs.deepseek.com/zh-cn/quick_start/pricing" target="_blank" rel="noreferrer">DeepSeek 实际账单</a> 为准。</small>
         </details>
-        <Note tone="warn">DeepSeek 将处理任务要求、企业信息、商品标价和脱敏特征、创意摘要和近期反馈。请勿填写隐私或内部信息。{web&&<>最多搜索 {limits.rounds} 次、阅读 {limits.reads} 页。检索词和入选网址将发送至 DeepSeek。</>}</Note>
+        <Note tone="warn">DeepSeek 将处理任务要求、企业信息、商品标价和脱敏特征、创意摘要和近期反馈。请勿填写隐私或内部信息。{canWeb&&<>每轮最多搜索 {limits.rounds} 次、阅读 {limits.reads} 页。检索词和入选网址将发送至 DeepSeek。</>}</Note>
     </div>
   </Drawer>
 }
@@ -184,8 +212,8 @@ export function IdeaTasks(){
     <div className="row-between wrap"><h2>研究任务 <small>{s.ideaJobs.length}</small></h2><Select value={status} aria="任务筛选" options={[['all','全部状态'],['active','进行中'],['done','已完成'],['failed','失败'],['cancelled','已终止']]} onChange={choose}/></div>
     {rows.map(j=><button key={j.id} className="idea-task-row" onClick={()=>show({type:'ideaTask',id:j.id})}>
       <span className={'dept-icon '+(j.request.channel==='web'?'tone-blue':'tone-purple')}>{j.request.channel==='web'?<Globe2 size={18}/>:<Sparkles size={18}/>}</span>
-      <div className="grow"><strong>{j.request.mode} {j.scheduleId&&<Label>定时</Label>}</strong><small className="ellipsis">{brief(j)}</small></div>
-      <div className="idea-task-meta"><span>{activeJob(j)?j.step:'新增 '+j.resultIds.length+' 条'}</span><small>{stamp(j.createdAt)}</small></div>
+      <div className="grow"><strong>{j.supply?'持续供给 · 第 '+j.supply.round+' 轮 · '+(j.supply.strategy||'规划'):j.request.mode} {j.scheduleId&&<Label>定时</Label>}</strong><small className="ellipsis">{brief(j)}</small></div>
+      <div className="idea-task-meta"><span>{activeJob(j)?j.step:j.revision?j.revision.appliedAt?'已采用':'查看改写对照':'新增 '+j.resultIds.length+' 条'}</span><small>{stamp(j.createdAt)}</small></div>
       <JobStatus job={j}/><ChevronRight size={16}/>
     </button>)}
     {!rows.length&&<Empty icon={FileSearch} title={status==='all'?'还没有研究任务':'暂无匹配任务'} detail="在这里查看研究进度、真实来源、过滤原因和费用。"/>}
@@ -194,19 +222,22 @@ export function IdeaTasks(){
 }
 export function IdeaSchedules(){
   const {state:s,show,act,confirm,toast}=useApp()
+  const current=s.ideaSchedules.find(p=>p.supply&&p.enabled)
   const remove=(p:IdeaSchedule)=>confirm('删除定时研究？','将停止「'+p.title+'」，保留已有任务记录和创意。',async()=>{
     await act('deleteIdeaSchedule',{id:p.id,updatedAt:p.updatedAt})
     toast('已删除定时研究')
   },true)
   return <section className="box padded stack idea-schedules">
     <div className="row-between wrap"><h2>定时研究 <small>{s.ideaSchedules.filter(p=>p.enabled).length} 个启用中</small></h2>
-      <Button icon={Plus} onClick={()=>show({type:'ideaSchedule'})}>新增定时研究</Button></div>
+      <div className="wrap"><Button onClick={()=>show({type:'ideaRun',key:'supply',ideaRequest:current?.request,supply:current?.supply})}>运行今日供给</Button>
+      <Button icon={Sparkles} variant="soft" onClick={()=>show({type:'ideaSchedule',key:'supply',id:current?.id})}>{current?'编辑供给计划':'持续创意供给'}</Button>
+      <Button icon={Plus} onClick={()=>show({type:'ideaSchedule'})}>新增定时研究</Button></div></div>
     <small>按北京时间运行，需保持工作台服务开启。错过多个周期时仅补跑最近一轮。</small>
     {s.ideaSchedules.map(p=><div key={p.id} className="idea-schedule-row">
       <div className="grow">
         <div className="wrap"><strong>{p.title}</strong><Label tone={p.enabled?'green':'gray'} dot>{p.enabled?'已启用':'未启用'}</Label></div>
-        <span>{showDays(p.weekdays)} {p.time} · {p.request.mode} · {p.request.audience||'自主判断客群'} · {p.review?'待确认':'自动收录'}</span>
-        <small>{p.enabled?'下次 '+stamp(p.nextAt):'暂停执行'}{p.request.budget?' · 每次预算 ¥'+money(p.request.budget):''}</small>
+        <span>{showDays(p.weekdays)} {p.time} · {p.supply?'持续创意供给 · 目标 '+p.supply.goal+' 条 · 最多 '+p.supply.maxRounds+' 轮':p.request.mode} · {p.request.audience||'自主判断客群'} · {p.review?'待确认':'自动收录'}</span>
+        <small>{p.enabled?'下次 '+stamp(p.nextAt):'暂停执行'}{p.request.budget?(p.supply?' · 每日上限 ¥':' · 每次预算 ¥')+money(p.request.budget):''}</small>
       </div>
       <div className="wrap">
         {p.lastJob&&<Button variant="text" onClick={()=>show({type:'ideaTask',id:p.lastJob})}>上次任务</Button>}
@@ -239,22 +270,23 @@ export function IdeaTask({id}:{id:string}){
     const timer=setInterval(()=>tick(Date.now()),1000)
     return ()=>clearInterval(timer)
   },[ongoing])
-  const job=detail||summary
+  const job=detail?.id===id&&(!summary||detail.updatedAt>=summary.updatedAt)?detail:summary
   const retry=<Button variant="text" icon={RefreshCw} onClick={()=>update(x=>x+1)}>刷新记录</Button>
   if(!job)return <Drawer title="研究任务"><ErrorText text={error}/>{error?retry:<small>正在读取任务…</small>}</Drawer>
   const r=job.request,trace=job.trace
   const stop=()=>confirm('终止研究？','终止后不会写入本轮候选。已发出的外部请求可能计费。',async()=>{
     await api('ideas/stop',{id});await refresh();update(v=>v+1);toast('已终止任务')
   },true)
-  const again=(more=false)=>show({type:'ideaRun',id:job.id,key:more?'continue':'retry',ideaRequest:{...r}})
+  const again=(more=false)=>show({type:'ideaRun',id:job.id,key:job.supply?'supply':more?'continue':'retry',ideaRequest:{...job.supply?.template||r},supply:job.supply?.policy})
   return <Drawer title="研究任务详情" size="large" className="idea-modal" sub={job.request.mode+' · '+stamp(job.createdAt)+' · '+author(s,job.creator)}
     footer={<>{retry}<div className="footer-right">{activeJob(job)?<Button variant="danger" icon={Square} onClick={stop}>终止任务</Button>:<>
-      <Button icon={RotateCcw} onClick={()=>again()}>重新运行</Button>
-      <Button icon={Sparkles} variant="primary" onClick={()=>again(true)}>继续研究</Button>
+      {job.supply?<Button onClick={()=>again()}>继续今日供给</Button>:<><Button icon={RotateCcw} onClick={()=>again()}>重新运行</Button>
+      <Button icon={Sparkles} variant="primary" onClick={()=>again(true)}>继续研究</Button></>}
     </>}</div></>}>
     <div className="stack idea-report">
       <div className="row-between wrap"><div className="inline"><JobStatus job={job}/><strong>{job.step}</strong>{activeJob(job)&&<LoaderCircle size={15} className="spin"/>}</div><small><Clock3 size={14}/> {elapsed(job,now)}</small></div>
       <ErrorText text={error||job.error}/>
+      <RoundReview job={job}/>
       <div className="idea-stats">
         <div><small>新增创意</small><b>{job.resultIds.length} 条</b></div>
         <div><small>搜索 / 读取</small><b>{job.searches} / {job.reads} 次</b></div>
@@ -266,7 +298,7 @@ export function IdeaTask({id}:{id:string}){
         <p>{[r.audience||'继承企业目标客户',r.purpose||'AI 判断目的',r.product,r.novelty,r.count?r.count+' 条':'AI 判断数量',...r.categories].join(' · ')}</p>
         {r.channel==='web'&&<p>{[r.depth,r.range,r.from,r.to,r.subject].filter(Boolean).join(' · ')}</p>}
         {r.focus&&<p className="prose">{r.focus}</p>}
-        {r.seedId&&s.assets.some(a=>a.id===r.seedId)&&<Button variant="text" onClick={()=>show({type:'asset',id:r.seedId})}>查看原始灵感</Button>}
+        {requestParents(r).map(id=><Button key={id} variant="text" onClick={()=>show({type:'asset',id})}>母题 · {s.assets.find(a=>a.id===id)?.title||'已移除'}</Button>)}
         {job.previousId&&<Button variant="text" onClick={()=>show({type:'ideaTask',id:job.previousId})}>查看上次研究</Button>}
       </details>
       {!!trace?.saved.length&&<section className="idea-reading"><h3>研究成果</h3>{trace.saved.map(row=>{
@@ -276,13 +308,13 @@ export function IdeaTask({id}:{id:string}){
         </button>
       })}</section>}
       {trace?.pending?.map((hint,i)=><Note key={i}>{hint}</Note>)}
-      {job.status==='done'&&!job.resultIds.length&&!trace?.pending?.length&&<Note>本次没有保留新创意，请查看过滤与执行记录。</Note>}
+      {!job.supply&&!job.revision&&job.status==='done'&&!job.resultIds.length&&!trace?.pending?.length&&<Note>本次没有保留新创意，请查看过滤与执行记录。</Note>}
       {!!trace?.candidates?.length&&<details className="idea-disclosure">
         <summary>模型候选与审核 · {trace.candidates.length} 条<ChevronDown size={15}/></summary>
         {trace.candidates.map((row,i)=><div className="idea-source" key={i}>
           <b>{row.title}</b>{row.description&&<p>{row.description}</p>}
           {row.hook&&<p>吸引机制　{row.hook}</p>}{row.value&&<p>商业价值　{row.value}</p>}
-          <small>{[row.refs.join('、'),row.score!=null?row.score+' 分':'',row.grade,row.result].filter(Boolean).join(' · ')}</small>
+          <small>{[row.refs.join('、'),row.audit?'创意 '+row.audit.value+' / 表达 '+row.audit.copy:row.score!=null?row.score+' 分':'',row.grade,row.result].filter(Boolean).join(' · ')}</small>
           {row.reason&&row.reason!==row.result&&<small>{row.reason}</small>}
         </div>)}
       </details>}

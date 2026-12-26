@@ -88,7 +88,7 @@ export function notifyMarketDay(db:Store,job:MarketJob,detail:string){
   const summary=job.status==='done'?'新增 '+job.created+' 条线索':job.step
   const first=job.trace?.saved.find(p=>!p.merged)
   const summaryText=job.status==='done'
-    ? '有原文 '+(job.created-(job.hypotheses||0))+' 条，AI 假设 '+(job.hypotheses||0)+' 条，合并 '+job.merged+' 条。'+(first?.title||'')
+    ? '有原文 '+(job.created-(job.hypotheses||0))+' 条，AI 假设 '+(job.hypotheses||0)+' 条，深化 '+job.merged+' 条。'+(first?.title||'')
     : detail
   const canReview=!job.created&&job.status!=='cancelled'&&db.members().some(m=>m.id===job.creator&&m.enabled&&isAdmin(m))
   const followup=canReview?marketFollowUp(db.all('marketPoints').map(reviewedPoint),job.scheduledDay):undefined

@@ -5,12 +5,12 @@ import type {Asset} from '../shared/model.ts'
 type Angle={name:string;guide:string;similar:RegExp}
 // Editorial prompts only. No prewritten titles, prices or suggested answers.
 const ideas:Angle[]=[
-  {name:'认知反差',guide:'挑一个最容易被看错的真实商品细节，揭示反直觉的一面。',similar:/反差|意外|反直觉/},
+  {name:'认知反差',guide:'在购号决定里找一个大家容易忽略的代价或惊喜。',similar:/反差|意外|反直觉/},
   {name:'社会话题',guide:'让一位有生意经验的人重新判断自己对陌生人的第一印象。保持开放。',similar:/印象|身份|高看|偏见/},
   {name:'消费冲突',guide:'把一笔能做两件很不一样的事的钱放在桌上，给两种消费观同样的发言权。',similar:/消费取舍|跨品类|消费观/},
   {name:'互动竞猜',guide:'给靓号老玩家一道有悬念、能揭晓答案的题。',similar:/竞猜|盲选|排序|猜猜|猜价/},
   {name:'情感冲突',guide:'想象一段和家人谈钱时不好开口的对话，直说最有火花的一句。',similar:/夫妻|家庭|伴侣|爸妈|家人/},
-  {name:'系列栏目',guide:'用一个简洁、能长期更新的栏目名吸引对精品号码感兴趣的买家。',similar:/栏目|图鉴|榜单|每周|每日/},
+  {name:'系列栏目',guide:'直接写其中一期的趣味发现或挑战，栏目名只写入原始构思。',similar:/栏目|图鉴|榜单|每周|每日/},
   {name:'预算挑战',guide:'从真实买家的购买力出发，发现预算场景里的意外选项。可设假想预算。',similar:/预算|价格门槛/},
   {name:'数字美学',guide:'在整串数字的排列里发现一处被低估的美，让人想多看一眼。',similar:/极简|审美|对称|镜像/},
   {name:'选择站队',guide:'给一个很难拒绝的假设好处，再附一个有分量的放弃条件。',similar:/放弃|代价|二选一|站队/},
@@ -33,6 +33,27 @@ export function angleHints(r:IdeaRequest,previous:Asset[],batch:Asset[],size:num
     const match=c.categories[0]===x.name||x.similar.test((c.mechanism||'')+' '+a.title)
     return match?n+(a.state==='out'&&c.feedback.length?3:1):n
   },0)
-  const ranked=options.map((angle,i)=>({angle,score:i+frequency(angle,batch)*options.length*2+frequency(angle,previous.slice(0,40))*3}))
-  return ranked.sort((a,b)=>a.score-b.score).slice(0,size).map(({angle})=>angle.name+' · '+angle.guide)
+  // Rotate the starting point as the library grows. Repeating a category
+  // in the last few entries costs more than an older appearance.
+  const offset=(previous.length*7+batch.length*3)%options.length
+  const ranked=options.map((angle,i)=>({angle,score:(i+options.length-offset)%options.length+
+    frequency(angle,batch)*options.length*2+frequency(angle,previous.slice(0,8))*8+frequency(angle,previous.slice(0,40))*4}))
+  const forms=[
+    '先报一个令人犹豫的假设预算，再出现意想不到的第三种花法。',
+    '让两个熟悉的人当场说出相反判断，一句短对白把冲突说透。',
+    '只出一道可立即作答的小题。给足局部线索，在结尾揭晓一个能核验的细节。',
+    '从一件看似不舍得做的事写起，最后一行改变读者对当事人的看法。',
+    '用第一人称设想一笔选择，先说我会拒绝什么、为什么。',
+    '让懂行的人面对一个具体例外，提出能够被反驳的个人主张。',
+    '列出三个有具体差异的选项，先淘汰一个，再公布一个足以让人反悔的新条件。',
+    '写收礼人或合伙人的一段回话，留给购号者做一个真实可选的决定。',
+    '让买家给自己下一条购买规矩，再用一个具体反例考验它。',
+    '从一次错过的机会倒叙，给一个没有标准答案的补救选择。',
+    '用一个时间跨度很大的假设，具体比较决定前后会在乎什么。',
+    '把决定权临时交给另一个人，给双方都想争取的好处，也给必须承担的代价。',
+    '让读者在两次不同信息量下各作一次判断。写清中间新增了哪条信息。',
+    '替持相反意见的朋友说出最有说服力的理由，再用一句话亮出自己的底线。'
+  ]
+  return ranked.sort((a,b)=>a.score-b.score).slice(0,size).map(({angle},i)=>
+    '第'+(i+1)+'条 · '+angle.name+' · '+angle.guide+' '+forms[(previous.length+batch.length*3+i*3)%forms.length])
 }

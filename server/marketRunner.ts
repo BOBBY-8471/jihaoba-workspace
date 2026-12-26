@@ -1,12 +1,13 @@
 import {activeJob} from '../shared/creative.ts'
-import {marketLeadGoal,marketMode,marketScope,marketScore,marketTitle} from '../shared/market.ts'
+import {marketLimits,marketMode,marketScope,marketScore,marketTitle} from '../shared/market.ts'
 import type {MarketJob,MarketRequest} from '../shared/market.ts'
 import {dayKey,isAdmin} from '../shared/model.ts'
 import {Problem,ensure,uid} from './database.ts'
 import type {Store,Session} from './database.ts'
 import type {ideaRunner} from './ideaRunner.ts'
 import {marketAdmin,marketSubmission} from './marketService.ts'
-import {prepareMarket,researchMarket,stageMarketPoint} from './marketResearch.ts'
+import {prepareMarket,researchMarket} from './marketResearch.ts'
+import {stageMarketPoint} from './marketReview.ts'
 import {plain} from './marketEvidence.ts'
 import {claimMarketDay,notifyMarketDay,pauseMarketSchedule,saveMarketSchedule} from './marketSchedule.ts'
 
@@ -67,14 +68,17 @@ export function marketRunner(databases:Store[],harness:Harness){
         ensure(current.version===result.version,'企业知识、库存、分类或岗位配置已变化，请按最新资料重新研究。',409)
         const trace=job.trace!,points=current.points
         const touched=new Set<string>()
+        const changed=points.filter(p=>result.revisions.get(p.id)!==p.updatedAt)
         for(const item of result.candidates){
-          const {point,refs}=item
-          const staged=stageMarketPoint(points,item)
+          const {point}=item
+          const staged=stageMarketPoint(points,item,changed)
           if(staged.reason!==undefined){
+            item.entry.discarded=staged.reason
+            if(staged.duplicate){item.entry.kind='重复跳过';job.duplicates=(job.duplicates||0)+1}
             trace.skipped.push({title:staged.blocked?'已拦截':point.title,reason:staged.reason})
             continue
           }
-          const {existing,saved,added}=staged
+          const {existing,saved,added}=staged,{refs}=item
           db.put('marketPoints',saved)
           const entry=trace.saved.find(row=>row.id===saved.id)
           if(entry){
@@ -83,18 +87,21 @@ export function marketRunner(databases:Store[],harness:Harness){
             continue
           }
           if(existing)job.merged++
-          else job.created++
+          else{
+            job.created++
+            if(point.review?.kind==='新增细分场景')job.scenarios=(job.scenarios||0)+1
+            else job.core=(job.core||0)+1
+          }
           const hypothesis=point.origin==='AI 假设'
           if(hypothesis)job.hypotheses=(job.hypotheses||0)+1
           touched.add(saved.id)
           const title=saved.origin==='人工录入'?saved.title:marketTitle(saved.title)
-          trace.saved.push({id:saved.id,title,need:point.need,question:point.decisionQuestion,decision:point.decision,discovery:saved.discovery,hypothesis,reason:point.fit,merged:!!existing,added,refs,confidence:saved.confidence,score:marketScore(saved.ratings)?.score??null})
+          trace.saved.push({id:saved.id,title,review:point.review,need:point.need,question:point.decisionQuestion,decision:point.decision,discovery:saved.discovery,hypothesis,reason:point.fit,merged:!!existing,added,refs,confidence:saved.confidence,score:marketScore(saved.ratings)?.score??null})
           db.log(job.creator,existing?'补充需求证据':hypothesis?'提出需求假设':'研究发现需求',saved.id,title,point.need)
         }
         job.pending=points.filter(p=>touched.has(p.id)&&p.confidence==='待验证').length
         log(job,'分类与去重','候选 '+job.found+' 条，过滤 '+trace.skipped.length+' 条。')
-        if(job.leadGoal&&job.created<job.leadGoal&&!job.shortfall)job.shortfall='已排除重复或不符合要求的线索，本轮未达到新增目标。'
-        finish(db,job,'done',touched.size?'新增 '+job.created+' 条，其中 AI 假设 '+(job.hypotheses||0)+' 条。合并 '+job.merged+' 条，待验证 '+job.pending+' 条。':'本轮没有新增需求或可补充的证据。')
+        finish(db,job,'done','新增核心 '+job.core+' 条，新增细分 '+job.scenarios+' 条，深化 '+job.merged+' 条，重复跳过 '+job.duplicates+' 条。待验证 '+job.pending+' 条。')
       })
     }catch(e){
       if(controller.signal.aborted)return
@@ -115,7 +122,7 @@ export function marketRunner(databases:Store[],harness:Harness){
     if(previousId)db.need('marketJobs',previousId)
     const seed=request.seedId?db.need('marketPoints',request.seedId):undefined
     const title=plain(seed?'深入研究 · '+seed.title:request.focus||marketScope(request)||request.mode,100)
-    const j:MarketJob={id:uid(),title,version:2,leadGoal:marketLeadGoal(request),hypotheses:0,creator,createdAt:now,updatedAt:now,startedAt:now,endedAt:0,previousId,scheduledDay,request,
+    const j:MarketJob={id:uid(),title,version:2,limit:marketLimits[request.depth],core:0,scenarios:0,duplicates:0,hypotheses:0,creator,createdAt:now,updatedAt:now,startedAt:now,endedAt:0,previousId,scheduledDay,request,
       status:'running',step:'开始研究',error:'',model:harness.resolveTools(db,request).model,inputTokens:0,outputTokens:0,
       searches:0,reads:0,pages:0,estimate:0,modelCost:0,found:0,created:0,merged:0,pending:0,
       trace:{events:[{step:'开始研究',detail:(scheduledDay?'每日定时研究 · ':'')+request.mode+' · '+request.depth,at:now}],results:[],pages:[],skipped:[],saved:[]}}

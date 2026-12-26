@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react'
 import {ArrowUpRight,BookOpen,Bot,Check,ChevronDown,ChevronRight,Compass,FileSearch,Globe2,History,Layers3,ListFilter,MessageSquareText,Play,Radar,Settings2,Square,X} from 'lucide-react'
 import {activeJob,depths,money,webLimits} from '../shared/creative'
-import {blankMarketRequest,customerChecks,customerTypes,decisionCheck,marketBusiness,marketCarriers,marketDefaults,marketDirections,marketLeadGoal,marketMode,marketModes,marketSkillNames,marketTime,originalOnly,phoneLevels,requestCheck,sourceCount,updatedCategory,webSources} from '../shared/market'
+import {blankMarketRequest,customerChecks,customerTypes,decisionCheck,marketBusiness,marketCarriers,marketDefaults,marketDirections,marketLimits,allowHypotheses,marketMode,marketModes,marketSkillNames,marketTime,originalOnly,phoneLevels,requestCheck,sourceCount,updatedCategory,webSources} from '../shared/market'
 import {marketRequestIssue,policyMessages} from '../shared/customerPolicy'
 import {dayKey} from '../shared/model'
 import type {MarketContext,MarketPoint,MarketRequest,MarketSettings} from '../shared/market'
@@ -101,7 +101,7 @@ export function MarketResearch(){
   const patch=(fields:Partial<MarketRequest>)=>{set(prev=>({...prev,...fields}));agree(false)}
   const custom=r.mode==='自定义研究',guided=r.mode==='指定方向研究'
   const check=requestCheck(r,seed)
-  const goal=marketLeadGoal(r),issue=marketRequestIssue(r)
+  const allow=allowHypotheses(r),issue=marketRequestIssue(r)
   const today=s.marketPoints.filter(p=>!p.archived&&!p.ignored&&p.origin!=='演示示例'&&dayKey(p.createdAt)===dayKey(s.now))
   const unavailable=!settings.webEnabled||!agent?.enabled||marketSkillNames.some(n=>!s.skills.some(k=>k.title===n&&k.enabled&&agent.skills.includes(k.id)))
   const start=()=>task.run(async()=>{
@@ -163,10 +163,10 @@ export function MarketResearch(){
     <section className="box mk-panel mk-config">
       <SectionHead title="本次设置"><Button variant="text" icon={Settings2} onClick={()=>go('insight',{tab:'agent'})}>默认配置</Button></SectionHead>
       <RunFields r={r} change={patch} leads={<div className="mk-output">
-        <div className="row-between"><strong>不足时补充 AI 假设</strong>
-          <Toggle label="不足时补充 AI 假设" value={!!goal} disabled={originalOnly(r)} onChange={includeHypotheses=>patch({includeHypotheses})}/>
+        <div className="row-between"><strong>允许独立推演 AI 假设</strong>
+          <Toggle label="允许独立推演 AI 假设" value={allow} disabled={originalOnly(r)} onChange={includeHypotheses=>patch({includeHypotheses})}/>
         </div>
-        <p aria-live="polite">{goal?<><b>目标新增 {goal} 条</b>，合并不计入。先查原文，再用剩余预算推演不同场景。无原文的假设标为待验证。</>:
+        <p aria-live="polite"><b>本次最多 {marketLimits[r.depth]} 条候选。</b> {allow?<>只收录有新信息的需求或依据，无原文的假设标为待验证。</>:
           originalOnly(r)?'已按研究要求限定为有原文的线索。':'仅收录有原文依据的线索，可能没有新增。'}</p>
         <small>今日新增 {today.length} 条 · 其中 AI 假设 {today.filter(p=>p.origin==='AI 假设').length} 条</small>
       </div>}/>
@@ -174,7 +174,7 @@ export function MarketResearch(){
       {s.space==='demo'&&<small>演示空间使用样例库存。联网时会实际检索公开网页，结果只保存在本空间。</small>}
       {unavailable&&<Note tone="warn">岗位、技能或联网已停用，请到「数字员工」中启用。</Note>}
       {issue&&<Note tone="warn">{policyMessages[issue]}</Note>}
-      <label className="mk-consent"><input type="checkbox" disabled={!!issue} checked={paid} onChange={e=>agree(e.target.checked)}/>同意本次调用 DeepSeek 联网服务可能产生的费用{goal?'，含补充假设':''}</label>
+      <label className="mk-consent"><input type="checkbox" disabled={!!issue} checked={paid} onChange={e=>agree(e.target.checked)}/>同意本次调用 DeepSeek 联网服务可能产生的费用{allow?'，含假设推演和复核':'，含复核'}</label>
       <ErrorText text={task.error}/>
       {working?<Button icon={History} onClick={()=>show({type:'marketTask',id:working.id})}>查看正在运行的任务</Button>:
         <Button icon={Play} variant="primary" busy={task.busy} disabled={!!issue||!paid||!conn.ok||unavailable||custom&&!r.focus.trim()||!r.budget||!r.searchRate||!r.fetchRate} onClick={start}>开始研究</Button>}
@@ -189,7 +189,9 @@ export function Background({context:c}:{context:MarketContext}){
       ...(c.business?[['成交与战略',c.business]]:[]),
       ...(c.customerCoverage?[['客群覆盖',c.customerCoverage.join(' · ')+'。仅统计已识别客群的在库需求，不代表客户人数或成交占比。']]:[]),
       ...(c.priorities?[['自主研究分配',c.priorities.map(p=>p.name+' · 目标 '+p.weight+'% · 近期 '+p.runs+' 次').join('\n')]]:[]),
-      ['需求分布',c.coverage.join(' · ')],['已有需求',c.recent.join('、')||'尚无历史需求'],['近期检索词',c.recentSearches?.join('、')||'尚无检索记录'],
+      ...(c.distribution?[['全库覆盖',c.distribution.join('\n')]]:[]),
+      ...(c.recentPlans?.length?[['近期选题',c.recentPlans.join('\n')]]:[]),
+      ['需求分布',c.coverage.join(' · ')],['近期需求',c.recent.join('、')||'尚无历史需求'],['近期检索词',c.recentSearches?.join('、')||'尚无检索记录'],
       ['岗位要求',c.instructions],['研究技能',c.skills.join('\n')]
     ].map(([key,value])=><div key={key}><b>{key}</b><p>{value}</p></div>)}
   </div>

@@ -13,6 +13,7 @@
 .idea-progress:hover{background:#e2f6ef}
 .idea-progress .grow{font-weight:550}
 .idea-filters{gap:10px;flex-wrap:wrap}
+.idea-expand{display:none}
 .idea-filters .search-box{width:auto;flex:1 1 215px;max-width:none;min-width:180px}
 .idea-filters .select{flex:1 1 106px;min-width:0;max-width:180px}
 .idea-filters .select:nth-child(2){flex-basis:149px}
@@ -49,7 +50,58 @@
 .idea-summary strong{font-size:16.5px;line-height:1.55;letter-spacing:-.22px;color:#1c2939}
 .idea-summary:hover strong{color:var(--dark)}
 .idea-copy,.idea-summary strong{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
-.idea-copy{font-size:13px;line-height:1.75;color:#5c6879;min-height:45px}
+.idea-copy{font-size:14px;line-height:1.8;color:#465467;min-height:50px;-webkit-line-clamp:7;white-space:pre-line;overflow-wrap:anywhere}
+.idea-summary strong{font-size:17px;-webkit-line-clamp:3;overflow-wrap:anywhere}
+.idea-credit{margin-top:auto;line-height:1.5}
+.idea-summary .idea-credit+.wrap{margin-top:0;padding-top:0}
+.idea-main-copy p{white-space:pre-line;line-height:1.9;font-size:15px;margin-top:12px}
+.idea-nav .tabs button span{display:inline-block;min-width:20px;border-radius:6px;background:#eef1f5;padding:2px 5px;font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+.idea-nav .tabs button.on span{background:#dff3eb}
+.idea-nav .tabs{gap:clamp(13px,1.5vw,24px);max-width:100%}
+.idea-nav .tabs button{white-space:nowrap}
+.idea-page .idea-price{flex-wrap:wrap;gap:8px}
+.supply-overview{padding:18px 22px 14px}
+.supply-metrics{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.supply-metrics>div{flex:1 1 80px;border-left:1px solid #edf0f2;padding-left:22px}
+.supply-metrics>div:first-child{border:0;padding-left:0}
+.supply-metrics strong{display:block;font-weight:620;font-size:23px;line-height:1.25;margin-top:6px;font-variant-numeric:tabular-nums}
+.supply-metrics strong span{color:#7e8996;font-size:12px;font-weight:450}
+.supply-metrics>div:last-child strong{color:#087554}
+.supply-progress{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:14px;border-top:1px solid var(--line);padding-top:10px;font-size:13px;color:var(--body)}
+.supply-progress .inline,.supply-toggles,.idea-expiry{flex-wrap:wrap}
+.supply-progress b,.supply-progress svg{color:#087554}
+.supply-progress progress{height:7px;width:clamp(92px,15vw,210px);accent-color:#149372}
+.supply-progress progress::-webkit-progress-bar{border-radius:6px;background:#e6efec}
+.supply-progress progress::-webkit-progress-value{border-radius:6px;background:#199670}
+.supply-overview summary{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#64768a;cursor:pointer;list-style:none}
+.supply-overview details[open] summary svg{transform:rotate(180deg)}
+.supply-overview details p,.supply-settings p,.copy-compare p{font-size:14px;color:var(--body);line-height:1.8;margin-top:9px}
+.supply-settings{padding:17px 19px;border:1px solid #cee6dc;background:#f6fbf9;border-radius:12px}
+.supply-toggles{display:flex;gap:14px 20px;font-size:13px}
+.idea-modal .idea-expiry .control{width:155px;flex:0 1 155px}
+.copy-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.copy-compare article{padding:18px;background:#f4f6f8;border-radius:10px;overflow-wrap:anywhere}
+.copy-compare article:last-child{background:#eff9f4}
+.copy-compare article h3{margin-top:12px}
+.idea-modal .idea-disclosure p{overflow-wrap:anywhere;line-height:1.8}
+.idea-modal .idea-source h3{overflow-wrap:anywhere}
+@media(max-width:1240px){.idea-nav{flex-wrap:wrap}.idea-nav>.tabs{overflow-x:auto}}
+@media(max-width:760px){
+  .supply-overview{padding:15px 14px}
+  .supply-metrics{gap:12px 9px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .supply-metrics>div{padding:0;border:0}
+  .supply-metrics strong{font-size:19px;margin-top:3px}
+  .supply-metrics small{font-size:11.5px}
+  .supply-progress{gap:1px}
+  .supply-progress .inline{gap:6px}
+  .supply-progress progress{width:67px}
+  .supply-settings{padding:14px}
+  .copy-compare{grid-template-columns:minmax(0,1fr)}
+  .idea-page .idea-price .select{flex:1;min-width:115px}
+  .idea-page .idea-price .select select{width:100%}
+  .idea-modal .segment{max-width:100%;display:flex;flex-wrap:wrap}
+  .idea-modal .segment button{font-size:12px;padding:7px}
+}
 .idea-customer{font-size:12.5px;line-height:1.7;color:#43526a}
 .idea-summary>.wrap{margin-top:auto;padding-top:6px;gap:6px}
 .idea-card-end{justify-content:space-between;border-top:1px solid #edf0f3;margin:0 20px;min-height:48px;font-size:12.5px}
@@ -163,12 +215,26 @@
   .idea-nav .inline{margin-bottom:2px}
   .idea-nav .inline .btn{padding:0 5px;min-height:31px;font-size:12px}
   .idea-filters{gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .idea-page .idea-nav .tabs button{gap:3px;padding:6px 0 9px}
+  .idea-nav .tabs button>svg{display:none}
+  .idea-library:not(.is-expanded) .idea-filters{grid-template-columns:minmax(0,1fr) auto}
+  .idea-library:not(.is-expanded) .idea-filters>.select,.idea-library:not(.is-expanded) .idea-sort .idea-price{display:none}
+  .idea-library:not(.is-expanded) .idea-sort:has(>.small){display:none}
+  .idea-expand{display:inline-flex;align-items:center;justify-content:center;min-height:39px;padding:0 15px;gap:4px;color:#34536b;border:1px solid var(--line);border-radius:9px;background:white;font-size:13px}
+  .idea-expand[aria-expanded=true]{grid-area:1/2;color:#087554}
+  .idea-expand[aria-expanded=true] svg{transform:rotate(180deg)}
+  .idea-filters>.search-box{grid-area:1/1}
+  .idea-filters .select:last-of-type{grid-column:1/-1}
   .idea-filters select,.idea-filters .search-box input{font-size:12.5px}
   .idea-sort .pills{gap:5px}
   .idea-sort .pills button{font-size:12px;padding:5px 8px}
   .idea-sort .small{display:none}
   .idea-price{width:100%;flex-direction:row-reverse;justify-content:space-between}
   .idea-price select{min-height:36px;font-size:12.5px}
+  @media(max-width:450px){
+    .idea-nav .tabs button span{display:none}
+    .idea-page .idea-nav .tabs button{font-size:12.5px}
+  }
   .idea-library{gap:12px}
   .idea-card-end{min-height:45px}
   .idea-grid{grid-template-columns:minmax(0,1fr)}

@@ -7,7 +7,7 @@ import type {WebKeys} from './ideaWebKeys.ts'
 import {ensure,Problem} from './database.ts'
 import type {IdeaJob} from '../shared/creative.ts'
 
-type ModelCall={purpose:'plan'|'select'|'create'|'review'|'evidence'|'demand'|'hypothesis';system:string;input:unknown;instruction?:string;format:object;tokens:number;temperature:number}
+type ModelCall={purpose:'plan'|'select'|'create'|'review'|'evidence'|'demand'|'hypothesis'|'supply'|'rewrite'|'copy';system:string;input:unknown;instruction?:string;format:object;tokens:number;temperature:number}
 type Usage={input:number;output:number}
 type Hit={url:string;title?:string;publishedAt?:string;snippet?:string;summary?:string}
 export interface IdeaTools{
@@ -86,11 +86,11 @@ export async function ask<T extends z.ZodType>(ctx:RunContext<Metered>,schema:T,
       job.inputTokens+=answer.input
       job.outputTokens+=answer.output
       signal.throwIfAborted()
-      ctx.event('模型调用',tools.model+' · '+({plan:'规划检索',select:'筛选网页',create:'创意提炼',demand:'提炼需求',hypothesis:'推演需求假设',review:'对照去重',evidence:'核对来源'})[call.purpose]+' · 输入 '+answer.input+' / 输出 '+answer.output+' tokens')
+      ctx.event('模型调用',tools.model+' · '+({supply:'研究规划',copy:'营销表达',rewrite:'营销改写',plan:'规划检索',select:'筛选网页',create:'创意提炼',demand:'提炼需求',hypothesis:'推演需求假设',review:'对照去重',evidence:'核对来源'})[call.purpose]+' · 输入 '+answer.input+' / 输出 '+answer.output+' tokens')
       const parsed=schema.safeParse(answer.result)
       if(parsed.success)return parsed.data
       const issues=parsed.error.issues.slice(0,5).map(issue=>(issue.path.join('.')||'根对象')+' '+({
-        too_big:'超出长度或数量上限',too_small:'长度或数量不足',invalid_value:'只能从指定枚举选取',invalid_type:'缺少该字段或类型错误'
+        too_big:'超出长度或数量上限',too_small:'长度或数量不足',invalid_value:'只能从指定枚举选取',invalid_type:'缺少该字段或类型错误',custom:'不符合字段组合要求'
       } as Record<string,string>)[issue.code]).join('、')
       correction='请修正 '+issues
       if(attempt)throw new Problem('模型返回字段不符合要求：'+issues+'。',502)

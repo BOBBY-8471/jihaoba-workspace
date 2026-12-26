@@ -24,6 +24,10 @@ import {createApp} from '../server/http.ts'
 import type {IdeaTools} from '../server/ideaTools.ts'
 import {createKeyStore} from '../server/ideaWebKeys.ts'
 import {upgradeIdeaTeam} from '../server/organization.ts'
+import {defaultSupply} from '../shared/creative.ts'
+import {ideaLibrary,ideaRelations} from '../shared/ideaLibrary.ts'
+import {choices,dailyAllowance,rankSeeds} from '../server/ideaSupply.ts'
+import {cardIssue} from '../server/ideaCards.ts'
 
 function scratch(){
   const dir=mkdtempSync(join(tmpdir(),'mh-creative-'))
@@ -32,12 +36,15 @@ function scratch(){
   }}
 }
 const idea={
+  dependency:'无需商品',brief:{concept:'纪念年份',plan:'同场对照两类数字',action:'比较纪念年份',assumption:'',match:'',difference:'',contributions:[]},
   title:'春节开工，第一笔生意的年份会藏进手机号吗？',description:'新春开工，比较创业年份与一眼能认出的连号，哪一个更能代表自己？',
   categories:['商业节点'],audience:'企业主及创业者',purpose:'精准获客',mechanism:'情感选择',foundation:'自主构思',
   scene:'',motivation:'',concern:'',hook:'让创业者在个人里程碑和醒目程度之间表态',value:'让在意个性数字的企业主产生选号兴趣',
   directions:['合伙人更愿意纪念创业年份还是第一次盈利？','周年礼物的数字暗号'],products:[] as string[],suggestion:''
 }
-const review={same:0,reject:false,reason:'对开业纪念和号码审美形成鲜明的选择。',scores:{业务关联:9,客户吸引力:9,趣味传播:9,商业价值:9,新颖程度:8,品牌调性:9,延伸空间:8}}
+const review={same:0,kind:'全新',retained:true,expression:'题文一致，能看出选择的对象。',
+  valueScores:{吸引力:9,新颖度:9,业务相关:9,客群适配:8,制作可行:9},
+  copyScores:{标题吸引力:8,标题清晰度:9,正文可读性:9,内容具体:9,题文一致:9},reject:false,reason:'对开业纪念和号码审美形成鲜明的选择。',scores:{业务关联:9,客户吸引力:9,趣味传播:9,商业价值:9,新颖程度:8,品牌调性:9,延伸空间:8}}
 const manual=(title='春节')=>({title,description:'',photo:'',link:'',note:'',source:'',topic:'',categories:[] as string[],audience:'',purpose:'',formats:['image','video']})
 const one=(r:Partial<IdeaRequest>={}):IdeaRequest=>({...blankRequest(),count:1,...r})
 type Call=Parameters<IdeaTools['generate']>[0]
@@ -220,7 +227,7 @@ test('按实际客群吸引力评分，允许场景、顾虑和延伸留空',asy
   const {respond,done,create,db,tools}=fixture(t)
   respond({ideas:[{...idea,audience:'靓号升级客户',directions:[]}]})
   const gen=tools.generate
-  tools.generate=async(c,s)=>c.purpose==='review'?response({...review,scores:{...review.scores,客户吸引力:4},reason:'没有体现已有靓号客户在意的差异。'}):gen(c,s)
+  tools.generate=async(c,s)=>c.purpose==='review'?response({...review,valueScores:{...review.valueScores,吸引力:4},reason:'没有体现已有靓号客户在意的差异。'}):gen(c,s)
   const job=await done(create({audience:'靓号升级客户'}))
   const row=db.need('assets',job.resultIds[0])
   assert.equal(row.creative?.grade,'建议优化')
@@ -240,7 +247,7 @@ test('外部任务的自定义客群和要求禁止填入联系方式，预览�
 
 const borrowed={...idea,references:['W1'],finding:'原页面允许按个人偏好筛选工作手机号码。',transfer:'让创业者选择喜欢的号码排列，比较两种纪念偏好。'}
 
-test('一次最多 20 条，分批构思，保留每条候选、实际审核、七项权重与分布',async t=>{
+test('一次最多 20 条，分批构思，保留每条候选、实际审核、双评分及历史权重与分布',async t=>{
   const {calls,create,done,tools,db}=fixture(t)
   const generate=tools.generate
   let i=0
@@ -263,7 +270,8 @@ test('一次最多 20 条，分批构思，保留每条候选、实际审核、�
   assert.ok(job.trace!.candidates!.every(x=>x.result==='已入库'&&x.score===88.5))
   const batches=calls.filter(c=>c.purpose==='create')
   assert.ok(batches.length>=4&&JSON.stringify(batches[1].input).includes('本轮分布'))
-  assert.equal(db.need('assets',job.resultIds[0]).creative?.scores?.趣味传播,9)
+  assert.equal(db.need('assets',job.resultIds[0]).creative?.audit?.valueScores.吸引力,9)
+  assert.equal(db.need('assets',job.resultIds[0]).creative?.audit?.copy,87)
 })
 
 test('明确否决的展示、发布会、展览同义包装，即便绑定商品也要拦截，仍允许正常礼赠',async t=>{
@@ -855,4 +863,411 @@ test('创意部接入共用 DeepSeek 接口，只有已确认任务能发送脱�
   assert.ok(!(await (await call('ideas/tasks/'+id)).text()).includes(fake))
   assert.equal((await call('ideas/connection',{action:'disconnect'})).status,200)
   assert.equal((await call('ideas/run',{...input,paid:true})).status,409)
+})
+
+function supplyMock(f:ReturnType<typeof fixture>,picks:number[]=[]){
+  const normal=f.tools.generate
+  f.tools.generate=async(call,signal)=>{
+    if(call.purpose!=='supply')return normal(call,signal)
+    f.calls.push(call)
+    const data=call.input as {允许策略:string[]}
+    return response({strategy:data.允许策略[0],picks,focus:'老客户的选择规则',web:'自主研究',reason:'近期很少覆盖升级客群'})
+  }
+}
+function confirmedSeed(f:ReturnType<typeof fixture>,title:string,days=2){
+  const {id}=f.action('saveIdea',{fields:{...manual(title),description:'企业主挑选手机号时，一起聊聊预算与审美。'}})
+  const a=f.db.need('assets',id)
+  f.action('ideaControl',{id,updatedAt:a.updatedAt,op:'featured',value:true})
+  const row=f.db.need('assets',id)
+  f.db.write(()=>f.db.put('assets',{...row,createdAt:Date.now()-days*86400000}))
+  return id
+}
+function library(db:Store,now=Date.now()){
+  return ideaLibrary(db.all('assets'),db.all('works'),now)
+}
+
+test('双层创意保存两套独立五维，表达弱时保留想法且不充当有效供给',async t=>{
+  const {create,done,db,tools}=fixture(t),normal=tools.generate
+  tools.generate=async(c,s)=>c.purpose==='review'?response({...review,copyScores:{...review.copyScores,标题清晰度:3,题文一致:4}}):normal(c,s)
+  const job=await done(create())
+  const row=db.need('assets',job.resultIds[0]),c=creativeOf(row)
+  assert.equal(c.audit?.value,88.5)
+  assert.equal(c.audit?.copy,67)
+  assert.equal(c.grade,'建议优化')
+  assert.equal(c.brief?.concept,'纪念年份')
+  assert.equal(c.audit?.kind,'全新')
+  assert.equal(library(db).today.length,1)
+  assert.equal(library(db).added.length,0)
+  assert.equal(library(db).reserve.length,0)
+  assert.equal(job.trace?.candidates?.[0].id,row.id)
+  assert.equal(job.trace?.candidates?.[0].audit?.value,c.audit?.value)
+})
+
+test('改写逐字段保护、需显式应用、版本不可覆盖、员工无权应用或读取历史',async t=>{
+  const f=fixture(t),{create,done,db,action,respond,staff}=f
+  const row=db.need('assets',(await done(create())).resultIds[0]),id=row.id
+  const title='创业年份和手机连号，哪个更像你？'
+  respond({title,description:'不应使用这段测试正文',brief:{...idea.brief,concept:'不能覆盖最初原意'}})
+  const args={mode:'营销改写',seedId:id,part:'仅标题'} as const
+  const a=await done(create(args)),b=await done(create(args))
+  assert.equal(a.revision?.description,row.description)
+  assert.equal(a.revision?.title,title)
+  assert.equal(a.revision?.brief.concept,idea.brief.concept)
+  assert.equal(a.revision?.audit.kind,'表达修订')
+  assert.equal(a.resultIds.length,0)
+  assert.equal(db.need('assets',id).title,row.title)
+  const ref={id,updatedAt:row.updatedAt,jobId:a.id}
+  assert.throws(()=>act(db,staff,'applyIdeaRevision',ref),/管理员/)
+  action('applyIdeaRevision',ref)
+  const next=db.need('assets',id)
+  assert.equal(next.title,title)
+  assert.equal(next.creative?.versions?.[0].title,row.title)
+  assert.equal(next.creative?.versions?.[0].audit?.value,row.creative?.audit?.value)
+  assert.equal(library(db).all.length,1)
+  assert.equal(library(db).added.length,1)
+  assert.throws(()=>action('applyIdeaRevision',{...ref,updatedAt:next.updatedAt}),/没有可应用/)
+  assert.throws(()=>action('applyIdeaRevision',{...ref,updatedAt:next.updatedAt,jobId:b.id}),/变化/)
+  const description='如果第一次创业的年份和最喜欢的手机尾号摆在一起，你更想留下哪一个？'
+  respond({title:'不会覆盖先前标题',description,brief:idea.brief})
+  const c=await done(create({...args,part:'仅正文'}))
+  assert.equal(c.revision?.title,title)
+  action('applyIdeaRevision',{...ref,updatedAt:next.updatedAt,jobId:c.id})
+  const last=db.need('assets',id)
+  assert.equal(last.creative?.versions?.length,2)
+  assert.equal(last.description,description)
+  action('ideaStatus',{id,updatedAt:last.updatedAt,state:'active'})
+  const seen=snapshot(db,staff,true)
+  assert.equal(seen.assets[0].creative?.versions,undefined)
+  assert.equal(seen.ideaJobs.length,0)
+})
+
+test('融合保留各母题、家族与分别贡献，引用中的第二母题也不能删除',async t=>{
+  const f=fixture(t),{db,create,done,respond,action}=f
+  const seedId=confirmedSeed(f,'创业的第一年'),partner=confirmedSeed(f,'最喜欢哪种连号？')
+  const r={mode:'创意融合',seedId,partnerIds:[partner]} as const
+  assert.throws(()=>create({mode:r.mode,seedId,partnerIds:[seedId]}))
+  assert.throws(()=>create({mode:r.mode,seedId,autoSeed:true}))
+  assert.throws(()=>create({mode:r.mode,seedId}))
+  const brief={...idea.brief,contributions:['创业年份','连号选择'],difference:'加入合伙人共同选择'}
+  respond({ideas:[{...idea,brief}]})
+  const job=await done(create({...r,partnerIds:[partner]}))
+  const child=db.need('assets',job.resultIds[0])
+  assert.equal(child.creative?.audit?.kind,'创意融合')
+  assert.deepEqual(child.creative?.parents,[seedId,partner])
+  assert.deepEqual(child.creative?.brief?.contributions,brief.contributions)
+  const links=ideaRelations(db.all('assets'))
+  assert.deepEqual(new Set(links.roots(child.id)),new Set([seedId,partner]))
+  assert.equal(links.children.get(partner)?.[0].id,child.id)
+  const ref={id:partner,updatedAt:db.need('assets',partner).updatedAt}
+  assert.throws(()=>action('ideaDelete',ref),/引用/)
+  action('ideaControl',{...ref,op:'extendable',value:false})
+  assert.throws(()=>create({...r,partnerIds:[partner]}),/暂停延伸/)
+  assert.ok(!rankSeeds(library(db),[],Date.now()).some(v=>v.a.id===partner))
+})
+
+test('价格竞猜不可丢失玩法或先公布答案，改写与普通变体不冒充原创',async t=>{
+  const f=fixture(t),{create,done,db,tools,respond}=f
+  const seedId=confirmedSeed(f,'手机号码价格竞猜')
+  const brief={...idea.brief,difference:'给出不同的选择',contributions:['猜价格']}
+  const args={mode:'创意延伸',seedId} as const
+  respond({ideas:[{...idea,brief}]})
+  const missed=await done(create(args))
+  assert.match(missed.trace!.skipped[0].reason,/猜价/)
+  const parent=db.need('assets',seedId)
+  assert.match(cardIssue('我想猜猜你的心思','你喜欢哪个号码？',brief,[parent],one(args)),/猜价/)
+  const standard=tools.generate
+  tools.generate=async(c,s)=>c.purpose==='review'?response({...review,kind:'普通变体'}):standard(c,s)
+  respond({ideas:[{...idea,title:'你猜哪一个手机靓号更贵？',dependency:'待匹配商品',
+    description:'如果只看手机尾号，先猜哪一个更贵？',...{brief:{...brief,match:'还需两个真实标价'}}}]})
+  const variant=await done(create(args))
+  assert.equal(variant.resultIds.length,0)
+  assert.match(variant.trace!.skipped[0].reason,/替换/)
+  assert.equal(library(db).added.length,0)
+})
+
+test('每天计费与轮数共用台账，供给只有管理员付费授权后执行，次日恢复额度',async t=>{
+  const f=fixture(t),{runner,admin,db,staff,calls,done}=f
+  supplyMock(f)
+  const supply={...defaultSupply(),goal:3,maxRounds:2},request=one({budget:.4})
+  const send=()=>runner.enqueue(db,admin,{request,supply,paid:true})
+  assert.throws(()=>runner.enqueue(db,staff,{request,supply,paid:true}),/管理员/)
+  assert.throws(()=>runner.enqueue(db,admin,{request,supply}),/确认/)
+  assert.throws(()=>runner.enqueue(db,admin,{request:one(),supply,paid:true}),/每日/)
+  assert.throws(()=>runner.enqueue(db,admin,{request,supply:{...supply,strategies:[]},paid:true}))
+  assert.throws(()=>runner.enqueue(db,admin,{request:one({budget:1,mode:'商品特征'}),supply,paid:true}),/固定母题/)
+  assert.equal(calls.length,0)
+  const {id}=send()
+  assert.throws(send,/已有/)
+  const a=await done(id),b=await done(a.supply!.next!)
+  assert.equal(a.supply?.effective?.length,1)
+  assert.ok(b.request.budget<=.4-a.estimate+.0000001)
+  assert.equal(b.supply?.round,2)
+  assert.match(b.supply?.stop||'',/轮次/)
+  assert.equal(b.supply?.gap,3)
+  assert.equal(b.supply?.today,1)
+  assert.equal(library(db).ready.length,0)
+  assert.equal(library(db).adopted.length,0)
+  assert.throws(send,/轮次/)
+  assert.match(dailyAllowance(db,a.supply!.day,.0001,defaultSupply()).reason,/费用/)
+  const tomorrow=dailyAllowance(db,dayKey(Date.now()+86400000),.4,supply)
+  assert.deepEqual(tomorrow,{round:1,remaining:.4,reason:''})
+})
+
+test('达到有效目标即停，人工通过后可供制作，实际使用不重复补货，恢复不伪造今日采纳',async t=>{
+  const f=fixture(t),{db,runner,admin,action,done,calls}=f
+  supplyMock(f)
+  const supply={...defaultSupply(),goal:1},request=one({budget:.4})
+  const send=()=>runner.enqueue(db,admin,{request,supply,paid:true})
+  const j=await done(send().id)
+  assert.equal(j.supply?.next,undefined)
+  assert.equal(j.supply?.gap,1)
+  const id=j.resultIds[0],ref=()=>({id,updatedAt:db.need('assets',id).updatedAt})
+  action('ideaStatus',{...ref(),state:'active'})
+  assert.equal(library(db).ready.length,1)
+  assert.equal(library(db).adopted.length,1)
+  const stamp=db.need('assets',id).creative?.adoptedAt
+  action('ideaStatus',{...ref(),state:'out'})
+  action('ideaStatus',{...ref(),state:'active'})
+  assert.equal(db.need('assets',id).creative?.adoptedAt,stamp)
+  const backup=confirmedSeed(f,'第二天的历史创意')
+  action('ideaControl',{...ref(),op:'used',value:true})
+  const n=calls.length
+  const again=await done(send().id)
+  assert.equal(calls.length,n)
+  assert.equal(again.estimate,0)
+  assert.deepEqual(again.supply?.drawn,[])
+  assert.equal(again.supply?.gap,0)
+  assert.equal(again.supply?.consumed,1)
+  assert.equal(library(db).backup[0].id,backup)
+  assert.equal(library(db).weekly,1)
+})
+
+test('储备优先临期，调取和放回均不计使用，已使用、过期、未匹配不可充数',async t=>{
+  const f=fixture(t),{db,action,done,admin,runner}=f
+  supplyMock(f)
+  f.respond({ideas:[]})
+  const now=Date.now(),fresh=confirmedSeed(f,'五年没换手机号码的理由'),exp=confirmedSeed(f,'元旦送个手机靓号')
+  const stale=confirmedSeed(f,'中秋号码礼物'),used=confirmedSeed(f,'选号纪念'),missing=confirmedSeed(f,'两个标价谁更高？')
+  const control=(id:string,op:string,value=true,date?:string)=>action('ideaControl',{id,updatedAt:db.need('assets',id).updatedAt,op,value,date})
+  assert.throws(()=>control(exp,'expiry',true,'2026-02-31'),/日期/)
+  control(exp,'expiry',true,dayKey(now))
+  control(stale,'expiry',true,dayKey(now-86400000))
+  control(used,'used')
+  const a=db.need('assets',missing)
+  db.write(()=>db.put('assets',{...a,creative:{...creativeOf(a),dependency:'待匹配商品'}}))
+  assert.throws(()=>checkSources(db,'idea',[missing]),/待匹配/)
+  assert.throws(()=>checkSources(db,'idea',[stale]),/有效期/)
+  assert.throws(()=>control(stale,'used'),/有效期/)
+  assert.equal(library(db).backup.length,2)
+  const supply={...defaultSupply(),goal:2,refill:false}
+  const j=await done(runner.enqueue(db,admin,{request:one({budget:1}),paid:true,supply}).id)
+  assert.deepEqual(j.supply?.drawn,[exp])
+  assert.equal(j.supply?.gap,0)
+  assert.equal(library(db).ready.length,1)
+  assert.equal(library(db).usedToday.length,1)
+  assert.equal(library(db).backup[0].id,fresh)
+  control(exp,'release')
+  assert.equal(library(db).backup.length,2)
+  assert.equal(library(db,now+86400000).backup.length,1)
+  control(exp,'used')
+  assert.throws(()=>control(exp,'release'),/未使用/)
+  control(exp,'used',false)
+  assert.equal(library(db).backup.length,2)
+})
+
+test('待匹配的创意允许保留，未提供商品不得编造答案或加入可用储备',async t=>{
+  const f=fixture(t),{create,done,action,db,respond}=f
+  const proposal={...idea,dependency:'待匹配商品',brief:{...idea.brief,match:'一组两件，需逐件核实真实标价'},
+    title:'猜一猜，手机尾号里两组数字哪个更贵？',description:'如果把两种排列放在一起，你觉得哪个更贵？先押一个，拿到实物再一起看。'}
+  respond({ideas:[proposal]})
+  const j=await done(create({product:'无需商品'})),id=j.resultIds[0]
+  const a=db.need('assets',id)
+  action('ideaStatus',{id,updatedAt:a.updatedAt,state:'active'})
+  assert.equal(library(db).added.length,0)
+  assert.equal(library(db).ready.length,0)
+  assert.equal(library(db).reserve.length,0)
+  assert.throws(()=>checkSources(db,'idea',[id]),/待匹配/)
+  respond({ideas:[{...proposal,title:'你觉得哪条手机号贵？',description:'答案是第一串更贵。'}]})
+  assert.match((await done(create())).trace!.skipped[0].reason,/待匹配/)
+})
+
+test('自动选择互补母题、排除暂停项、规划和供给均遵守策略开关',async t=>{
+  const f=fixture(t),{create,done,db,respond,action}=f
+  supplyMock(f,[1,2])
+  const a=confirmedSeed(f,'开业年份'),b=confirmedSeed(f,'手机连号偏好'),c=confirmedSeed(f,'不再延伸')
+  action('ideaControl',{id:c,updatedAt:db.need('assets',c).updatedAt,op:'extendable',value:false})
+  respond({ideas:[{...idea,brief:{...idea.brief,difference:'以两位股东的分歧做出选择',contributions:['开业节点','连号偏好']}}]})
+  const j=await done(create({mode:'创意融合',autoSeed:true}))
+  assert.equal(j.status,'done',j.error)
+  assert.deepEqual(new Set([j.request.seedId,...j.request.partnerIds||[]]),new Set([a,b]))
+  assert.equal(j.origin,'AI 融合')
+  const policy=defaultSupply()
+  assert.deepEqual(choices(policy,[],3,false),['自主创新','外部灵感研究'])
+  assert.deepEqual(choices(policy,[],3,true),['优秀创意延伸','创意交叉融合'])
+  assert.deepEqual(choices({...policy,strategies:['创意交叉融合']},[],1,false),[])
+  assert.deepEqual(choices({...policy,strategies:['优秀创意延伸']},[],1,false),['优秀创意延伸'])
+})
+
+test('定时供给只允许一份启用计划，必须审核，停用后在途请求不继续生成',async t=>{
+  const f=fixture(t),{db,runner,action,done,tools,staff}=f
+  supplyMock(f)
+  const fields={title:'测试供给',time:'09:00',weekdays:[0,1,2,3,4,5,6],request:one({budget:1}),enabled:true,review:true,supply:{...defaultSupply(),goal:7}}
+  assert.throws(()=>action('ideaSchedule',{fields:{...fields,review:false},paid:true}),/人工确认/)
+  const {id}=action('ideaSchedule',{fields,paid:true})
+  assert.throws(()=>action('ideaSchedule',{fields,paid:true}),/已启用/)
+  const staffSnapshot=snapshot(db,staff,true)
+  assert.deepEqual(staffSnapshot.ideaTarget,{goal:7,reserveDays:7})
+  assert.deepEqual(staffSnapshot.ideaSchedules,[])
+  const original=tools.generate
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='supply'){
+      const live=db.need('ideaSchedules',id)
+      action('ideaSchedule',{id,updatedAt:live.updatedAt,fields:{...fields,enabled:false}})
+    }
+    return original(c,s)
+  }
+  const plan=db.need('ideaSchedules',id)
+  db.write(()=>db.put('ideaSchedules',{...plan,nextAt:Date.now()-1}))
+  runner.tick()
+  const j=await done(db.need('ideaSchedules',id).lastJob)
+  assert.equal(j.status,'failed')
+  assert.match(j.error,/停用/)
+  assert.equal(db.all('ideaJobs').length,1)
+  assert.equal(library(db).all.length,0)
+})
+
+test('缺少母题和预算不足都能安全结束，不付费无限重试，取消也不补轮',async t=>{
+  const f=fixture(t),{db,admin,runner,done,calls}=f
+  supplyMock(f)
+  const policy=defaultSupply()
+  const empty=await done(runner.enqueue(db,admin,{request:one({budget:1}),supply:{...policy,strategies:['创意交叉融合']},paid:true}).id)
+  assert.match(empty.supply!.stop!,/母题/)
+  assert.equal(calls.length,0)
+  const tiny=await done(runner.enqueue(db,admin,{request:one({budget:.0001}),supply:policy,paid:true}).id)
+  assert.equal(tiny.status,'failed')
+  assert.match(tiny.supply!.stop!,/预算/)
+  assert.equal(calls.length,0)
+  const {id}=runner.enqueue(db,admin,{request:one({budget:1}),supply:policy,paid:true})
+  runner.cancel(db,admin,id)
+  assert.equal((await done(id)).status,'cancelled')
+  assert.equal(calls.length,0)
+  assert.equal(db.all('ideaJobs').length,3)
+})
+
+test('规划漏选或重复选母题时可在预算内修正一次，不能暗自拼一组代替',async t=>{
+  const f=fixture(t),{db,tools,create,done,respond}=f
+  confirmedSeed(f,'喜欢怎样的手机尾号？')
+  confirmedSeed(f,'开业那天你还记得吗？')
+  const base=tools.generate
+  let tries=0
+  tools.generate=async(c,s)=>{
+    if(c.purpose!=='supply')return base(c,s)
+    tries++
+    const picks=tries===1?[1,1]:tries===2?[1,2]:[]
+    return response({strategy:'创意交叉融合',picks,web:'自主研究',focus:'开业纪念',reason:'避免只换人物'})
+  }
+  respond({ideas:[{...idea,brief:{...idea.brief,contributions:['纪念','号码偏好'],difference:'选出创业者喜欢的组合'}}]})
+  const first=await done(create({mode:'创意融合',autoSeed:true,budget:1}))
+  assert.equal(first.status,'done',first.error)
+  assert.equal(first.resultIds.length,1)
+  assert.equal(tries,2)
+  const second=await done(create({mode:'创意融合',autoSeed:true,budget:1}))
+  assert.equal(second.status,'failed')
+  assert.equal(tries,4)
+  assert.equal(second.request.seedId,'')
+  assert.equal(library(db).today.length,1)
+})
+
+test('仅有标题与正文的人工灵感也能改写，多余空字段不会触发重复拦截',async t=>{
+  const {create,done,action,respond,db}=fixture(t)
+  const {id}=action('saveIdea',{fields:{...manual('一段手机尾号'),description:'邀请客户说出自己对靓号的偏好。'}})
+  respond({title:'换手机号，最舍不得的是哪四位？',description:'如果有一天你需要换一个手机号码，有没有一段尾号，希望还能跟着你一起走？',brief:idea.brief})
+  const j=await done(create({mode:'营销改写',seedId:id}))
+  assert.ok(j.revision,j.trace!.skipped[0]?.reason)
+  const before=library(db)
+  action('applyIdeaRevision',{id,updatedAt:db.need('assets',id).updatedAt,jobId:j.id})
+  assert.equal(library(db).all.length,before.all.length)
+  assert.equal(library(db).added.length,0)
+})
+
+test('全号数字的个数和尾号中的个数分别核实，真实商品猜价先给线索再给答案',async t=>{
+  const {db,create,done,respond}=fixture(t)
+  const products=['13777777779','13966667777'].map((title,i)=>({...blankAsset('product'),title,price:(i+1)*10000000,
+    category:'4A',id:'detail-'+i,createdAt:1,updatedAt:1,creator:'system'}))
+  db.write(()=>products.forEach(p=>db.put('assets',p)))
+  const samples=pickPhones(products,one({mode:'商品特征'}),'',[])
+  assert.equal(priceIssue('尾号7779，全号共8个7',samples),'')
+  assert.ok(priceIssue('尾号7779有四个7',samples))
+  const run=async(title:string,description:string)=>{
+    respond({ideas:[{...idea,products:['P1','P2'],foundation:'商品标价',title,description}]})
+    return done(create({mode:'商品特征',product:'结合商品库'}))
+  }
+  assert.match((await run('两个手机号都带四连7，猜哪个标价更高？','尾号7779和尾号7777，看看哪一件更贵？')).trace!.skipped[0].reason,/逐件/)
+  assert.match((await run('手机靓号价格竞猜','尾号7779标价10万元，尾号7777标价20万元。再猜哪个标价更高？')).trace!.skipped[0].reason,/先公布/)
+  assert.match((await run('手机号码尾号7779和尾号7777','示意排列，非在售号码。')).trace!.skipped[0].reason,/实物/)
+})
+
+test('供给中途触达费用上限，只保留已完成独立审核的创意并停止补充',async t=>{
+  const f=fixture(t),{tools,runner,admin,db,done,respond}=f
+  supplyMock(f)
+  const original=tools.generate
+  let reviews=0
+  tools.generate=async(c,s)=>{
+    const answer=await original(c,s)
+    if(c.purpose==='review'){
+      reviews++
+      // Simulate metered input close to the daily limit.
+      return {...answer,input:47000,output:100}
+    }
+    return answer
+  }
+  respond({ideas:[idea,{...idea,title:'选手机号码时最看重哪段？',description:'如果只能保留一段熟悉的排列，你会选择哪一段？'}]})
+  const j=await done(runner.enqueue(db,admin,{request:one({count:2,budget:.1}),supply:defaultSupply(),paid:true}).id)
+  assert.equal(j.status,'done',j.error)
+  assert.equal(j.resultIds.length,1)
+  assert.equal(j.supply?.today,1)
+  assert.match(j.supply!.stop!,/预算/)
+  assert.equal(j.supply?.next,undefined)
+  assert.match(j.trace!.skipped.at(-1)!.reason,/未完成审核/)
+  assert.equal(reviews,1)
+  assert.ok(j.estimate<.1)
+})
+
+test('多条构思采用营销编辑后另做独立审核，保留原创意和事实，错误编辑不替换安全原稿',async t=>{
+  const f=fixture(t),{create,done,tools,respond,db}=f
+  const raw={...idea,title:'两道选择题',description:'假设你打算换个手机靓号，创业那一年和四连尾号里，你会偏爱哪一个？'}
+  const title='给自己换个手机号，选创业年份还是四连尾号？'
+  let calls=0
+  const normal=tools.generate
+  tools.generate=async(c,s)=>{
+    if(c.purpose==='create'&&calls)return response({ideas:[]})
+    if(c.purpose!=='copy')return normal(c,s)
+    calls++
+    assert.doesNotMatch(JSON.stringify(c.input),/内部报价|完整客户数据/)
+    return response({copy:[{title,description:raw.description},{title:'一串手机号实际成交了55万元',description:'这是一笔虚构的成交，我把它写成实物出售的标价。'}]})
+  }
+  const other={...idea,title:'给家人的礼物该由谁决定？',description:'如果给家人准备一个纪念手机号，应该让他们提前挑选，还是到当天再揭晓？',mechanism:'礼物惊喜'}
+  respond({ideas:[raw,other]})
+  const j=await done(create({count:3,product:'无需商品'}))
+  assert.equal(j.status,'done',j.error)
+  const a=db.need('assets',j.resultIds[0]),b=db.need('assets',j.resultIds[1])
+  assert.equal(a.title,title)
+  assert.equal(b.title,other.title)
+  assert.equal(a.creative?.brief?.concept,raw.brief.concept)
+  assert.equal(a.creative?.audit?.value,88.5)
+  assert.ok(calls>0)
+})
+
+test('实物尾段和中间位置、正反相同和近似回文分别校验',async t=>{
+  const {create,respond,done}=fixture(t)
+  const run=async(description:string)=>{
+    respond({ideas:[{...idea,title:'手机尾号里藏着哪一处对称？',description}]})
+    return done(create({product:'无需商品'}))
+  }
+  assert.match((await run('尾号8998，正着念和倒着念只差一点。')).trace!.skipped[0].reason,/回文/)
+  assert.match((await run('两组数字“2929”和“969”两处对称，尾号里能看出来吗？')).trace!.skipped[0].reason,/对称/)
+  assert.equal((await run('尾号8998，正着念和倒着念一样。你能在三秒内看出这个规律吗？')).resultIds.length,1)
+  const samples=pickPhones([{...blankAsset('product'),id:'middle',title:'13526888888',price:1000000,creator:'sample',createdAt:1,updatedAt:1}],one(),' ',[])
+  assert.ok(priceIssue('尾号8888，中间却是六连8',samples))
+  assert.equal(priceIssue('尾号8888，整串是尾部六连8',samples),'')
 })
